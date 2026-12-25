@@ -41,7 +41,10 @@
           <input id="authEmail" type="email" placeholder="name@gmail.com" required />
           <label class="lbl" for="authPass">Password</label>
           <input id="authPass" type="password" placeholder="Min 6 characters" minlength="6" required />
-          <button class="primary-btn" type="submit">Login</button>
+          <div class="row" style="gap:10px;">
+            <button id="emailLoginBtn" class="primary-btn" style="flex:1;" type="submit">Login</button>
+            <button id="emailSignupBtn" class="secondary-btn" style="flex:1;" type="button">Sign Up</button>
+          </div>
         </form>
 
         <button id="guestContinueBtn" class="secondary-btn" style="margin-top:10px;" type="button">Continue as Guest</button>
