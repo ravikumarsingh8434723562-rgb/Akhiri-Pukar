@@ -1,6 +1,6 @@
-const SUPABASE_URL = "https://aazlsduaxmyqwddhgkgt.supabase.co";
+const SUPABASE_URL = "https://aazlsduaxmyqwddhgkgt.supabase.co";[span_1](start_span)[span_1](end_span)[span_2](start_span)[span_2](end_span)
 const SUPABASE_ANON_KEY = "sb_publishable_8nfzHamXEcXQXNj0Nxic8Q_7gAjkpt_";
-const SITE_URL = "https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/";
+const SITE_URL = "https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/";[span_3](start_span)[span_3](end_span)[span_4](start_span)[span_4](end_span)
 
 const sb =
   window.supabase && typeof window.supabase.createClient === "function"
@@ -29,6 +29,7 @@ const reportFeedback = document.getElementById("report-feedback");
 const reportsList = document.getElementById("reports-list");
 
 let currentUser = null;
+let deferredInstallPrompt = null;
 
 function setStatus(message, isError = false) {
   if (!authStatus) return;
@@ -52,15 +53,15 @@ function setAuthButtonsDisabled(disabled) {
 function toggleAuthenticatedUI(user) {
   currentUser = user || null;
 
+  if (authPanel) authPanel.style.display = "block";
+
   if (user) {
-    if (authPanel) authPanel.style.display = "none";
     if (loginForm) loginForm.style.display = "none";
     if (logoutBtn) logoutBtn.style.display = "inline-block";
     if (appContent) appContent.style.display = "block";
     setStatus(`Logged in as ${user.email}`);
     loadReports(user.id);
   } else {
-    if (authPanel) authPanel.style.display = "block";
     if (loginForm) loginForm.style.display = "block";
     if (logoutBtn) logoutBtn.style.display = "none";
     if (appContent) appContent.style.display = "none";
@@ -227,21 +228,40 @@ if (reportForm) {
   });
 }
 
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  window.installAkhiriPukar = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+  };
+});
+
 async function initAuth() {
   if (!sb) {
-    setStatus("Supabase client initialize nahi ho saka.", true);
+    toggleAuthenticatedUI(null);
+    setStatus("Supabase SDK load nahi hua — CDN ya sw.js check karo.", true);
     return;
   }
 
-  const { data, error } = await sb.auth.getSession();
-  if (error) {
-    setStatus(`Session error: ${error.message}`, true);
-  }
-  toggleAuthenticatedUI(data?.session?.user || null);
+  try {
+    const { data, error } = await sb.auth.getSession();
+    if (error) {
+      toggleAuthenticatedUI(null);
+      setStatus(`Session error: ${error.message}`, true);
+      return;
+    }
+    toggleAuthenticatedUI(data?.session?.user || null);
 
-  sb.auth.onAuthStateChange((_event, session) => {
-    toggleAuthenticatedUI(session?.user || null);
-  });
+    sb.auth.onAuthStateChange((_event, session) => {
+      toggleAuthenticatedUI(session?.user || null);
+    });
+  } catch (err) {
+    toggleAuthenticatedUI(null);
+    setStatus(`Auth init failed: ${err?.message || err}`, true);
+  }
 }
 
 initAuth();
