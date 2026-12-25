@@ -316,6 +316,7 @@ document.getElementById('shareProfileBtn').onclick = async () => {
 document.getElementById('modalLogoutBtn').onclick = async () => {
   if (!state.auth.loggedIn) {
     editModal.classList.add('hidden');
+    profilePage.classList.add('hidden');
     authPage.classList.remove('hidden');
     return;
   }
@@ -327,8 +328,9 @@ document.getElementById('modalLogoutBtn').onclick = async () => {
   state.openProfileAfterAuth = false;
   save();
   editModal.classList.add('hidden');
-  renderProfile();
+  profilePage.classList.add('hidden');
   renderTopBar();
+  authPage.classList.remove('hidden');
 };
 
 document.getElementById('closeAuth').onclick = () => {
@@ -355,27 +357,23 @@ document.getElementById('googleLoginBtn').onclick = async () => {
 
 document.getElementById('emailAuthForm').onsubmit = async e => {
   e.preventDefault();
-  const email = document.getElementById('authEmail').value.trim();
+  const email = document.getElementById('authEmail').value.trim().toLowerCase();
   const password = document.getElementById('authPass').value;
 
   if (!supabaseClient) {
-    completeLoginSuccess(email, 'email');
-    return;
+    return alert('Supabase auth configured nahi hai. app.js mein supabaseUrl aur supabaseAnonKey daalo.');
   }
 
-  let { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
   if (error) {
-    const signUpRes = await supabaseClient.auth.signUp({ email, password });
-    data = signUpRes.data;
-    error = signUpRes.error;
+    return alert(`Login failed: ${error.message}`);
   }
-  if (error) return alert(error.message);
 
   if (data.session?.user) {
-    completeLoginSuccess(data.session.user.email || email, data.session.user.app_metadata?.provider || 'email');
-  } else {
-    authPage.classList.add('hidden');
-    alert('Verification email check karo (agar Supabase mein confirm email on hai).');
+    completeLoginSuccess(
+      data.session.user.email || email,
+      data.session.user.app_metadata?.provider || 'email'
+    );
   }
 };
 
