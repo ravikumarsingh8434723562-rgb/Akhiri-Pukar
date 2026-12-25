@@ -32,6 +32,18 @@ const reportsList = document.getElementById("reports-list");
 let currentUser = null;
 let deferredInstallPrompt = null;
 
+function hideSplashScreen() {
+  const splashNodes = document.querySelectorAll(
+    "#splash, #splash-screen, #preloader, #loader, .splash, .splash-screen, .preloader, .loader"
+  );
+  splashNodes.forEach((el) => {
+    el.style.display = "none";
+    el.style.opacity = "0";
+    el.style.pointerEvents = "none";
+    el.classList.add("hidden", "is-hidden", "fade-out");
+  });
+}
+
 function setStatus(message, isError = false) {
   if (!authStatus) return;
   authStatus.textContent = message;
@@ -53,16 +65,27 @@ function setAuthButtonsDisabled(disabled) {
 
 function toggleAuthenticatedUI(user) {
   currentUser = user || null;
-  if (authPanel) authPanel.style.display = "block";
+  hideSplashScreen();
+
+  if (authPanel) {
+    authPanel.style.display = "block";
+    authPanel.hidden = false;
+  }
 
   if (user) {
     if (loginForm) loginForm.style.display = "none";
     if (logoutBtn) logoutBtn.style.display = "inline-block";
-    if (appContent) appContent.style.display = "block";
+    if (appContent) {
+      appContent.style.display = "block";
+      appContent.hidden = false;
+    }
     setStatus(`Logged in as ${user.email}`);
     loadReports(user.id);
   } else {
-    if (loginForm) loginForm.style.display = "block";
+    if (loginForm) {
+      loginForm.style.display = "block";
+      loginForm.hidden = false;
+    }
     if (logoutBtn) logoutBtn.style.display = "none";
     if (appContent) appContent.style.display = "none";
     if (reportsList) reportsList.innerHTML = "";
@@ -76,6 +99,7 @@ async function loginUser(email, password) {
     return null;
   }
   setAuthButtonsDisabled(true);
+  setStatus("Logging in...");
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
   setAuthButtonsDisabled(false);
 
@@ -111,6 +135,7 @@ async function signupUser(email, password) {
 async function logoutUser() {
   if (!sb) return;
   setAuthButtonsDisabled(true);
+  setStatus("Logging out...");
   const { error } = await sb.auth.signOut();
   setAuthButtonsDisabled(false);
 
@@ -237,6 +262,9 @@ if (reportForm) {
 }
 
 async function initAuth() {
+  hideSplashScreen();
+  setTimeout(hideSplashScreen, 1200);
+
   if (!sb) {
     toggleAuthenticatedUI(null);
     setStatus("Supabase SDK load nahi hua.", true);
@@ -261,4 +289,6 @@ async function initAuth() {
   }
 }
 
+window.addEventListener("DOMContentLoaded", hideSplashScreen);
+window.addEventListener("load", hideSplashScreen);
 initAuth();
