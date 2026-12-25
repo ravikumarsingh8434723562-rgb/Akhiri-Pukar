@@ -1,6 +1,6 @@
 window.AKHIRI_CONFIG = {
-  supabaseUrl: '',
-  supabaseAnonKey: ''
+  supabaseUrl: '',      // yahan apna Supabase Project URL daalo
+  supabaseAnonKey: ''   // yahan apna Supabase anon public key daalo
 };
 
 const supabaseClient = (window.supabase && window.AKHIRI_CONFIG.supabaseUrl && window.AKHIRI_CONFIG.supabaseAnonKey)
@@ -346,7 +346,7 @@ document.getElementById('guestContinueBtn').onclick = () => {
 
 document.getElementById('googleLoginBtn').onclick = async () => {
   if (!supabaseClient) {
-    return alert('Pehle window.AKHIRI_CONFIG mein supabaseUrl aur supabaseAnonKey set karo.');
+    return alert('Supabase auth configured nahi hai. app.js mein supabaseUrl aur supabaseAnonKey daalo.');
   }
   const { error } = await supabaseClient.auth.signInWithOAuth({
     provider: 'google',
@@ -355,13 +355,32 @@ document.getElementById('googleLoginBtn').onclick = async () => {
   if (error) alert(error.message);
 };
 
-document.getElementById('emailAuthForm').onsubmit = async e => {
-  e.preventDefault();
-  const email = document.getElementById('authEmail').value.trim().toLowerCase();
-  const password = document.getElementById('authPass').value;
+async function submitEmailAuth(mode) {
+  const emailEl = document.getElementById('authEmail');
+  const passEl = document.getElementById('authPass');
+  if (!emailEl.reportValidity() || !passEl.reportValidity()) return;
+
+  const email = emailEl.value.trim().toLowerCase();
+  const password = passEl.value;
 
   if (!supabaseClient) {
     return alert('Supabase auth configured nahi hai. app.js mein supabaseUrl aur supabaseAnonKey daalo.');
+  }
+
+  if (mode === 'signup') {
+    const { data, error } = await supabaseClient.auth.signUp({ email, password });
+    if (error) return alert(`Sign up failed: ${error.message}`);
+
+    if (data.session?.user) {
+      completeLoginSuccess(
+        data.session.user.email || email,
+        data.session.user.app_metadata?.provider || 'email'
+      );
+    } else {
+      authPage.classList.add('hidden');
+      alert('Verification email check karo (agar Supabase mein confirm email on hai).');
+    }
+    return;
   }
 
   const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
@@ -375,6 +394,15 @@ document.getElementById('emailAuthForm').onsubmit = async e => {
       data.session.user.app_metadata?.provider || 'email'
     );
   }
+}
+
+document.getElementById('emailAuthForm').onsubmit = async e => {
+  e.preventDefault();
+  await submitEmailAuth('login');
+};
+
+document.getElementById('emailSignupBtn').onclick = async () => {
+  await submitEmailAuth('signup');
 };
 
 window.openPostModal = id => {
