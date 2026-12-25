@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#070b14" />
     <meta
       name="description"
-      content="Akhiri Pukar PWA - Supabase authentication and reporting portal."
+      content="Akhiri Pukar - Community Reporting & Alert PWA"
     />
     <title>Akhiri Pukar</title>
     <link rel="manifest" href="./manifest.json" />
@@ -14,23 +14,21 @@
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="stylesheet" href="./style.css" />
   </head>
-  <body>
+  <body class="dark-theme">
     <div class="app-shell">
-      <header class="topbar">
-        <div class="brand">
+      <header class="hero-header">
+        <div class="hero-brand">
           <img
             src="./icons/icon-192.png"
-            alt="Akhiri Pukar Logo"
-            class="brand-logo"
+            alt="AP Akhiri Pukar"
+            class="hero-logo"
             onerror="this.style.display='none'"
           />
-          <div>
-            <h1>Akhiri Pukar</h1>
-            <p class="subtitle">Community Reporting &amp; Alert PWA</p>
-          </div>
+          <h1 class="hero-title">Akhiri Pukar</h1>
+          <p class="hero-subtitle">Community Reporting &amp; Alert PWA</p>
         </div>
 
-        <div class="topbar-actions">
+        <div class="hero-actions">
           <button
             id="btn-install"
             type="button"
@@ -51,8 +49,7 @@
       </header>
 
       <main class="container">
-        <section id="auth-panel" class="card">
-          <h2>Account Access</h2>
+        <section id="auth-panel" class="card auth-card">
           <p id="auth-status" class="status-text">Please log in to continue.</p>
 
           <form id="login-form" class="form-stack">
