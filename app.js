@@ -1,6 +1,6 @@
-const SUPABASE_URL = "https://aazlsduaxmyqwddhgkgt.supabase.co";[span_1](start_span)[span_1](end_span)[span_2](start_span)[span_2](end_span)
+const SUPABASE_URL = "https://aazlsduaxmyqwddhgkgt.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_8nfzHamXEcXQXNj0Nxic8Q_7gAjkpt_";
-const SITE_URL = "https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/";[span_3](start_span)[span_3](end_span)[span_4](start_span)[span_4](end_span)
+const SITE_URL = "https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/";
 
 const sb =
   window.supabase && typeof window.supabase.createClient === "function"
@@ -21,6 +21,7 @@ const emailInput = document.getElementById("auth-email");
 const passwordInput = document.getElementById("auth-password");
 const signupBtn = document.getElementById("btn-signup");
 const logoutBtn = document.getElementById("btn-logout");
+const installBtn = document.getElementById("btn-install");
 
 const reportForm = document.getElementById("report-form");
 const reportTitleInput = document.getElementById("report-title");
@@ -52,7 +53,6 @@ function setAuthButtonsDisabled(disabled) {
 
 function toggleAuthenticatedUI(user) {
   currentUser = user || null;
-
   if (authPanel) authPanel.style.display = "block";
 
   if (user) {
@@ -92,12 +92,11 @@ async function signupUser(email, password) {
     return null;
   }
   setAuthButtonsDisabled(true);
+  setStatus("Creating account...");
   const { data, error } = await sb.auth.signUp({
     email,
     password,
-    options: {
-      emailRedirectTo: SITE_URL,
-    },
+    options: { emailRedirectTo: SITE_URL },
   });
   setAuthButtonsDisabled(false);
 
@@ -188,32 +187,41 @@ async function submitReport(title, description) {
 if (loginForm) {
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const email = emailInput?.value.trim() || "";
-    const password = passwordInput?.value || "";
-    setStatus("Logging in...");
-    await loginUser(email, password);
+    await loginUser(emailInput?.value.trim() || "", passwordInput?.value || "");
   });
 }
 
-if (signupBtn) {
-  signupBtn.addEventListener("click", async () => {
+document.addEventListener("click", async (e) => {
+  const target = e.target.closest("#btn-signup, #btn-logout, #btn-install");
+  if (!target) return;
+
+  if (target.id === "btn-signup") {
+    e.preventDefault();
     const email = emailInput?.value.trim() || "";
     const password = passwordInput?.value || "";
     if (!email || !password) {
       setStatus("Email aur password dono bharo.", true);
       return;
     }
-    setStatus("Creating account...");
     await signupUser(email, password);
-  });
-}
-
-if (logoutBtn) {
-  logoutBtn.addEventListener("click", async () => {
-    setStatus("Logging out...");
+  } else if (target.id === "btn-logout") {
+    e.preventDefault();
     await logoutUser();
-  });
-}
+  } else if (target.id === "btn-install") {
+    e.preventDefault();
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    if (installBtn) installBtn.style.display = "none";
+  }
+});
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (installBtn) installBtn.style.display = "inline-block";
+});
 
 if (reportForm) {
   reportForm.addEventListener("submit", async (e) => {
@@ -228,21 +236,10 @@ if (reportForm) {
   });
 }
 
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  window.installAkhiriPukar = async () => {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-  };
-});
-
 async function initAuth() {
   if (!sb) {
     toggleAuthenticatedUI(null);
-    setStatus("Supabase SDK load nahi hua — CDN ya sw.js check karo.", true);
+    setStatus("Supabase SDK load nahi hua.", true);
     return;
   }
 
