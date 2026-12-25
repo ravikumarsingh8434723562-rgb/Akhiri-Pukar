@@ -1,5 +1,5 @@
 const SUPABASE_URL = "https://aazlsduaxmyqwddhgkgt.supabase.co";
-const SUPABASE_ANON_KEY = "YOUR_ANON_PUBLIC_KEY"; // Supabase -> Settings -> API -> anon public
+const SUPABASE_ANON_KEY = "sb_publishable_8nfzHamXEcXQXNj0Nxic8Q_7gAjkpt_";
 const SITE_URL = "https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/";
 
 const sb =
