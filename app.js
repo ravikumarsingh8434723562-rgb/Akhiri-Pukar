@@ -1,6 +1,7 @@
 window.AKHIRI_CONFIG = {
-  supabaseUrl: '',      // yahan apna Supabase Project URL daalo
-  supabaseAnonKey: ''   // yahan apna Supabase anon public key daalo
+  supabaseUrl: 'https://aazlsduaxmyqwddhgkgt.supabase.co',
+  supabaseAnonKey: 'sb_publishable_8nfzHamXEcXQXNj0Nxic8Q_7gAjkpt_',
+  siteUrl: 'https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/'
 };
 
 const supabaseClient = (window.supabase && window.AKHIRI_CONFIG.supabaseUrl && window.AKHIRI_CONFIG.supabaseAnonKey)
@@ -86,6 +87,10 @@ const catInput = document.getElementById('catInput');
 const dupWarning = document.getElementById('dupWarning');
 
 let videoObserver = null;
+
+function getAuthRedirectUrl() {
+  return window.AKHIRI_CONFIG.siteUrl || `${location.origin}${location.pathname}`;
+}
 
 function requireAuth(onAuthorized, openProfileAfter = false) {
   if (state.auth && state.auth.loggedIn) {
@@ -299,7 +304,7 @@ function renderProfile() {
 
 document.getElementById('shareProfileBtn').onclick = async () => {
   const u = state.user;
-  const shareUrl = `${location.href.split('#')[0]}#profile-${encodeURIComponent(u.id)}`;
+  const shareUrl = `${getAuthRedirectUrl()}#profile-${encodeURIComponent(u.id)}`;
   const shareData = {
     title: `${u.name} (@${u.id}) — Akhiri Pukar`,
     text: `${u.name} (@${u.id}) ka Civic Trust profile dekho.`,
@@ -350,7 +355,7 @@ document.getElementById('googleLoginBtn').onclick = async () => {
   }
   const { error } = await supabaseClient.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: `${location.origin}${location.pathname}` }
+    options: { redirectTo: getAuthRedirectUrl() }
   });
   if (error) alert(error.message);
 };
@@ -368,7 +373,11 @@ async function submitEmailAuth(mode) {
   }
 
   if (mode === 'signup') {
-    const { data, error } = await supabaseClient.auth.signUp({ email, password });
+    const { data, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: getAuthRedirectUrl() }
+    });
     if (error) return alert(`Sign up failed: ${error.message}`);
 
     if (data.session?.user) {
@@ -575,7 +584,7 @@ window.toggleSave = (id) => {
   });
 };
 window.shareReport = async (id) => {
-  const url = `${location.href.split('#')[0]}#${id}`;
+  const url = `${getAuthRedirectUrl()}#${id}`;
   if (navigator.share) await navigator.share({ title: 'Akhiri Pukar', url });
   else { navigator.clipboard?.writeText(url); alert('Link copied'); }
 };
