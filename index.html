@@ -1,78 +1,143 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Akhiri Pukar</title>
-  <meta name="theme-color" content="#0f172a" />
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./style.css" />
-</head>
-<body class="ap-body">
-  <div id="bg-layer" style="background-image: url('./bg-ap.png');"></div>
-
-  <div class="ap-shell">
-    <header class="ap-header">
-      <div class="ap-brand">
-        <img src="./icons/icon-192.png" alt="Akhiri Pukar Icon" class="ap-logo" />
-        <div>
-          <h1>Akhiri Pukar</h1>
-          <p class="ap-subtitle">Civic Reporting PWA</p>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta
+      name="description"
+      content="Akhiri Pukar PWA - Supabase authentication and reporting portal."
+    />
+    <title>Akhiri Pukar</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <img
+            src="./icons/icon-192.png"
+            alt="Akhiri Pukar Logo"
+            class="brand-logo"
+            onerror="this.style.display='none'"
+          />
+          <div>
+            <h1>Akhiri Pukar</h1>
+            <p class="subtitle">Community Reporting &amp; Alert PWA</p>
+          </div>
         </div>
-      </div>
-      <button type="button" id="btn-logout" class="ap-btn ap-btn-secondary" style="display:none;">
-        Logout
-      </button>
-    </header>
 
-    <section id="auth-panel" class="ap-card">
-      <div id="auth-status" class="ap-status">Checking session...</div>
-
-      <form id="login-form" class="ap-form">
-        <label for="auth-email">Email</label>
-        <input id="auth-email" type="email" placeholder="you@example.com" autocomplete="email" required />
-
-        <label for="auth-password">Password</label>
-        <input id="auth-password" type="password" placeholder="Enter password" autocomplete="current-password" required />
-
-        <div class="ap-actions">
-          <button type="submit" id="btn-login" class="ap-btn ap-btn-primary">Login</button>
-          <button type="button" id="btn-signup" class="ap-btn ap-btn-secondary">Sign Up</button>
+        <div class="topbar-actions">
+          <button
+            id="btn-install"
+            type="button"
+            class="btn btn-secondary"
+            style="display: none;"
+          >
+            Install App
+          </button>
+          <button
+            id="btn-logout"
+            type="button"
+            class="btn btn-danger"
+            style="display: none;"
+          >
+            Log Out
+          </button>
         </div>
-      </form>
-    </section>
+      </header>
 
-    <main id="app-content" class="ap-card" style="display:none;">
-      <h2>Civic Report Dashboard</h2>
-      <p>Authentication active. Yahan se apni reports aur GPS uploads manage karo.</p>
+      <main class="container">
+        <section id="auth-panel" class="card">
+          <h2>Account Access</h2>
+          <p id="auth-status" class="status-text">Please log in to continue.</p>
 
-      <form id="report-form" class="ap-form">
-        <label for="report-title">Issue Title</label>
-        <input id="report-title" type="text" placeholder="e.g. Broken streetlight or waterlogging" required />
+          <form id="login-form" class="form-stack">
+            <div class="field">
+              <label for="auth-email">Email</label>
+              <input
+                id="auth-email"
+                type="email"
+                placeholder="Enter your email"
+                autocomplete="email"
+                required
+              />
+            </div>
 
-        <label for="report-desc">Details</label>
-        <textarea id="report-desc" rows="4" placeholder="Location, landmark, and situation details..." required></textarea>
+            <div class="field">
+              <label for="auth-password">Password</label>
+              <input
+                id="auth-password"
+                type="password"
+                placeholder="Enter your password"
+                autocomplete="current-password"
+                required
+              />
+            </div>
 
-        <button type="submit" id="btn-submit-report" class="ap-btn ap-btn-primary">Submit Report</button>
-      </form>
+            <div class="auth-actions">
+              <button id="btn-login" type="submit" class="btn btn-primary">
+                Log In
+              </button>
+              <button id="btn-signup" type="button" class="btn btn-outline">
+                Sign Up
+              </button>
+            </div>
+          </form>
+        </section>
 
-      <div id="report-feedback" class="ap-status"></div>
-      <ul id="reports-list" class="ap-list"></ul>
-    </main>
-  </div>
+        <section id="app-content" class="card" style="display: none;">
+          <div class="section-head">
+            <h2>Submit a Report</h2>
+            <span class="badge">Authenticated</span>
+          </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./app.js"></script>
-  <script>
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch((err) => {
-          console.error("SW registration failed:", err);
-        });
-      });
-    }
-  </script>
-</body>
+          <form id="report-form" class="form-stack">
+            <div class="field">
+              <label for="report-title">Title</label>
+              <input
+                id="report-title"
+                type="text"
+                placeholder="Short report title"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="report-desc">Description</label>
+              <textarea
+                id="report-desc"
+                rows="4"
+                placeholder="Write details of the incident or issue"
+                required
+              ></textarea>
+            </div>
+
+            <button type="submit" class="btn btn-primary">
+              Submit Report
+            </button>
+          </form>
+
+          <p id="report-feedback" class="status-text"></p>
+
+          <hr class="divider" />
+
+          <div class="reports-section">
+            <h3>Your Reports</h3>
+            <ul id="reports-list" class="reports-list"></ul>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <small>Akhiri Pukar &bull; Powered by Supabase &amp; GitHub Pages</small>
+      </footer>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="./app.js"></script>
+  </body>
 </html>
