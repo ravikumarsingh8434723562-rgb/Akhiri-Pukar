@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Akhiri Pukar</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#ff5722" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button id="openUpload" class="plus-btn" title="Report">+</button>
+      <div class="tabs">
+        <button id="tabTrend" class="tab-btn active">TREND</button>
+        <button id="tabCity" class="tab-btn">PATNA</button>
+        <button id="tabResolved" class="tab-btn">RESOLVED</button>
+      </div>
+      <button id="openProfile" class="avatar-btn" title="Profile">U</button>
+    </header>
+
+    <main id="feed" class="feed"></main>
+
+    <!-- GMAIL / EMAIL LOGIN SCREEN (NO PAID OTP) -->
+    <section id="authPage" class="full-page hidden" aria-label="Login">
+      <div class="sheet-head">
+        <h2>Akhiri Pukar Login</h2>
+        <button id="closeAuth" class="close-btn">&times;</button>
+      </div>
+
+      <div class="auth-card">
+        <h3>Gmail se login karo (Free, No OTP)</h3>
+        <p class="auth-sub">SMS OTP ki zaroorat nahi hai. Google Sign-In ya Email/Password se apna Civic Trust profile link karo.</p>
+
+        <button id="googleLoginBtn" class="google-btn" type="button">Continue with Google (Gmail)</button>
+        <div class="divider">YA EMAIL + PASSWORD</div>
+
+        <form id="emailAuthForm">
+          <label class="lbl" for="authEmail">Gmail / Email</label>
+          <input id="authEmail" type="email" placeholder="name@gmail.com" required />
+          <label class="lbl" for="authPass">Password</label>
+          <input id="authPass" type="password" placeholder="Min 6 characters" minlength="6" required />
+          <button class="primary-btn" type="submit">Login / Sign Up</button>
+        </form>
+
+        <button id="guestContinueBtn" class="secondary-btn" style="margin-top:10px;" type="button">Continue as Guest</button>
+      </div>
+    </section>
+
+    <!-- FULL PAGE UPLOAD SCREEN -->
+    <section id="uploadPage" class="full-page hidden" aria-label="Nayi Report">
+      <div class="sheet-head">
+        <h2>Nayi Report</h2>
+        <button id="closeUpload" class="close-btn">&times;</button>
+      </div>
+
+      <form id="uploadForm" class="upload-box">
+        <span class="lbl">Photo / Video</span>
+        <div class="media-row">
+          <label class="file-pick">
+            Choose File
+            <input type="file" id="fileInput" accept="image/*,video/*" hidden />
+          </label>
+          <button type="button" id="liveCaptureBtn" class="live-btn">Live Capture</button>
+        </div>
+        <div id="fileStatus" class="file-status">No file chosen</div>
+
+        <div id="liveCamBox" class="preview-box hidden">
+          <video id="liveVideo" autoplay playsinline muted></video>
+          <div class="cam-actions">
+            <button type="button" id="snapPhotoBtn" class="primary-btn">Capture Photo</button>
+            <button type="button" id="stopCamBtn" class="file-pick" style="width:auto;">Cancel</button>
+          </div>
+        </div>
+
+        <div id="mediaPreviewBox" class="preview-box hidden"></div>
+
+        <label class="lbl" for="areaInput">Area / Location (Auto)</label>
+        <input id="areaInput" placeholder="Detecting area..." readonly required />
+
+        <div class="row">
+          <div style="flex:1;">
+            <label class="lbl" for="cityInput">City</label>
+            <input id="cityInput" placeholder="Detecting city..." readonly required />
+          </div>
+          <div style="flex:1;">
+            <label class="lbl" for="stateInput">State</label>
+            <input id="stateInput" placeholder="Detecting state..." readonly required />
+          </div>
+        </div>
+
+        <label class="lbl" for="catInput">Category</label>
+        <select id="catInput">
+          <option>Cleanliness</option><option>Road / Traffic</option><option>Safety</option><option>Other</option>
+        </select>
+
+        <div id="dupWarning" class="dup-warn hidden"></div>
+
+        <label class="lbl" for="descInput">Description</label>
+        <textarea id="descInput" rows="3" placeholder="Mudda clearly likho..." required></textarea>
+
+        <button class="primary-btn" type="submit">Submit Report</button>
+      </form>
+    </section>
+
+    <!-- FULL PAGE OWN INSTA-STYLE PROFILE -->
+    <section id="profilePage" class="full-page hidden" aria-label="Profile">
+      <div class="ig-top">
+        <div class="ig-top-left">
+          <button id="closeProfile" class="close-btn">&larr;</button>
+          <span id="pHandle">ravi.si_ngh__</span>
+        </div>
+        <div class="ig-top-icons">
+          <button id="openNotifBtn" class="notif-btn" title="False Info Alerts">
+            &#9888;
+            <span id="notifBadge" class="notif-badge hidden">0</span>
+          </button>
+          <button id="openEditFromTop" class="close-btn" title="Edit Profile">&#9776;</button>
+        </div>
+      </div>
+
+      <div class="ig-hero">
+        <div class="ig-avatar-wrap">
+          <div id="pNote" class="ig-note">Ask friends anything...</div>
+          <div id="pAvatar" class="ig-avatar">R</div>
+          <button id="quickAvatarBtn" class="ig-avatar-plus" title="Change Photo">+</button>
+          <input type="file" id="avatarFileInput" accept="image/*" hidden />
+        </div>
+        <div class="ig-meta">
+          <div id="pName" class="ig-display">Ravi Raushan</div>
+          <div class="ig-stats">
+            <div><strong id="pPosts">0</strong><span>posts</span></div>
+            <div><strong id="pFollowers">0</strong><span>followers</span></div>
+            <div><strong id="pFollowing">0</strong><span>following</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="pBio" class="ig-bio"></div>
+      <div id="pLink" class="ig-link">akhiri-pukar.civic</div>
+      <div class="ig-pills">
+        <span class="ig-pill" id="pillAge"></span>
+        <span class="ig-pill" id="pillLoc"></span>
+        <span class="ig-pill" id="pillVerified">Unverified</span>
+        <span class="ig-pill" id="pillAuth">Guest</span>
+      </div>
+
+      <div class="trust-card">
+        <div class="trust-top">
+          <span class="trust-title">Civic Trust Credits</span>
+          <span class="trust-score" id="trustScore">70 / 100</span>
+        </div>
+        <div class="trust-sub" id="trustDesc"></div>
+        <div class="trust-bar"><div id="trustFill" class="trust-fill" style="width:70%;"></div></div>
+      </div>
+
+      <div class="ig-actions">
+        <button id="openEditProfile" class="ig-btn">Edit profile</button>
+        <button id="authActionBtn" class="ig-btn">Gmail Login</button>
+        <button id="openUploadFromProfile" class="ig-btn" title="New Report">+</button>
+      </div>
+
+      <div class="ig-tabs" role="tablist">
+        <button id="tabUploadsGrid" class="ig-tab active" aria-label="Uploads">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        </button>
+        <button id="tabSavedGrid" class="ig-tab" aria-label="Saved">
+          <svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+        </button>
+      </div>
+
+      <div id="pGrid" class="ig-grid"></div>
+    </section>
+
+    <!-- FULL PAGE CREATOR PROFILE -->
+    <section id="creatorPage" class="full-page hidden" aria-label="Creator Profile">
+      <div class="ig-top">
+        <div class="ig-top-left">
+          <button id="closeCreator" class="close-btn">&larr;</button>
+          <span id="cHandle">USERS231</span>
+        </div>
+      </div>
+
+      <div class="ig-hero">
+        <div class="ig-avatar-wrap">
+          <div id="cAvatar" class="ig-avatar">U</div>
+        </div>
+        <div class="ig-meta">
+          <div id="cName" class="ig-display">Civic Reporter</div>
+          <div class="ig-stats">
+            <div><strong id="cPosts">0</strong><span>posts</span></div>
+            <div><strong id="cFollowers">0</strong><span>followers</span></div>
+            <div><strong id="cFollowing">0</strong><span>following</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ig-pills">
+        <span class="ig-pill" id="cLoc">Patna, Bihar</span>
+        <span class="ig-pill" id="cVerified">Unverified</span>
+      </div>
+
+      <div class="trust-card">
+        <div class="trust-top">
+          <span class="trust-title">Creator Civic Trust</span>
+          <span class="trust-score" id="cTrustScore">70 / 100</span>
+        </div>
+        <div class="trust-sub" id="cFlagsInfo">False info flags: 0</div>
+        <div class="trust-bar"><div id="cTrustFill" class="trust-fill" style="width:70%;"></div></div>
+      </div>
+
+      <div class="row">
+        <button id="creatorFollowBtn" class="ig-btn" style="flex:1;">Follow</button>
+        <button id="creatorFlagBtn" class="ig-btn" style="flex:1;border-color:#ef4444;color:#fca5a5;">Flag False Info</button>
+      </div>
+
+      <div id="cGrid" class="ig-grid"></div>
+    </section>
+  </div>
+
+  <!-- POST DETAIL MODAL -->
+  <div id="postModal" class="modal hidden">
+    <div class="sheet">
+      <div class="sheet-head"><h3 id="postModalTitle">Report</h3><button id="closePostModal" class="close-btn">&times;</button></div>
+      <div id="postModalMedia" class="preview-box"></div>
+      <p id="postModalMeta" style="font-size:12px;color:#94a3b8;margin-bottom:6px;"></p>
+      <p id="postModalDesc" style="font-size:13px;margin-bottom:12px;"></p>
+      <button id="toggleResolveBtn" class="secondary-btn">Mark as Resolved</button>
+      <button id="deletePostBtn" class="danger-btn">Delete Own Report</button>
+    </div>
+  </div>
+
+  <!-- FALSE INFO NOTIFICATION DRAWER -->
+  <div id="notifModal" class="modal hidden">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h3>False Info Alerts</h3>
+        <button id="closeNotif" class="close-btn">&times;</button>
+      </div>
+      <button id="markAllReadBtn" class="secondary-btn">Mark all as read</button>
+      <div id="notifList"></div>
+    </div>
+  </div>
+
+  <!-- EDIT PROFILE MODAL -->
+  <div id="editModal" class="modal hidden">
+    <div class="sheet">
+      <div class="sheet-head"><h3>Edit Profile</h3><button id="closeEdit" class="close-btn">&times;</button></div>
+      <form id="editForm">
+        <label class="lbl" for="eHandle">Username</label>
+        <input id="eHandle" required />
+        <label class="lbl" for="eName">Name</label>
+        <input id="eName" required />
+        <div class="row">
+          <div style="flex:1;"><label class="lbl" for="eAge">Age</label><input id="eAge" type="number" min="13" max="120" required /></div>
+          <div style="flex:1;"><label class="lbl" for="eCity">City</label><input id="eCity" required /></div>
+        </div>
+        <label class="lbl" for="eState">State</label>
+        <input id="eState" required />
+        <label class="lbl" for="eNote">Note Bubble</label>
+        <input id="eNote" maxlength="40" />
+        <label class="lbl" for="eBio">Bio</label>
+        <textarea id="eBio" rows="3"></textarea>
+        <button class="primary-btn" type="submit">Save Profile</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- COMMENTS MODAL -->
+  <div id="commentModal" class="modal hidden">
+    <div class="sheet">
+      <div class="sheet-head"><h3>Sahi / Galat Opinion</h3><button id="closeComment" class="close-btn">&times;</button></div>
+      <div id="commentList"></div>
+      <form id="commentForm" class="row" style="margin-top:10px;">
+        <input id="commentInput" placeholder="Opinion likho..." required />
+        <button class="primary-btn" style="width:auto;padding:0 16px;height:40px;" type="submit">Post</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
