@@ -83,7 +83,7 @@ function toggleAuthenticatedUI(user) {
     loadReports(user.id);
   } else {
     if (loginForm) {
-      loginForm.style.display = "block";
+      loginForm.style.display = "flex";
       loginForm.hidden = false;
     }
     if (logoutBtn) logoutBtn.style.display = "none";
