@@ -19,6 +19,7 @@ const authStatus = document.getElementById("auth-status");
 const loginForm = document.getElementById("login-form");
 const emailInput = document.getElementById("auth-email");
 const passwordInput = document.getElementById("auth-password");
+const loginBtn = document.getElementById("btn-login");
 const signupBtn = document.getElementById("btn-signup");
 const logoutBtn = document.getElementById("btn-logout");
 const installBtn = document.getElementById("btn-install");
@@ -32,32 +33,47 @@ const reportsList = document.getElementById("reports-list");
 let currentUser = null;
 let deferredInstallPrompt = null;
 
-function hideSplashScreen() {
-  const splashNodes = document.querySelectorAll(
-    "#splash, #splash-screen, #preloader, #loader, .splash, .splash-screen, .preloader, .loader"
-  );
-  splashNodes.forEach((el) => {
-    el.style.display = "none";
-    el.style.opacity = "0";
-    el.style.pointerEvents = "none";
-    el.classList.add("hidden", "is-hidden", "fade-out");
+function hideLegacyOverlays() {
+  const selectors = [
+    "#splash",
+    "#splash-screen",
+    "#preloader",
+    "#loader",
+    ".splash",
+    ".splash-screen",
+    ".preloader",
+    ".loader",
+  ];
+  document.querySelectorAll(selectors.join(",")).forEach((el) => {
+    if (el.closest(".ap-shell")) return;
+    el.classList.add("ap-splash-hidden");
+    el.style.setProperty("display", "none", "important");
+    el.style.setProperty("pointer-events", "none", "important");
   });
 }
 
 function setStatus(message, isError = false) {
   if (!authStatus) return;
   authStatus.textContent = message;
-  authStatus.style.color = isError ? "#ff6b6b" : "#d1fae5";
+  authStatus.style.color = isError ? "#fca5a5" : "#d1fae5";
+  authStatus.style.borderColor = isError
+    ? "rgba(248, 113, 113, 0.5)"
+    : "rgba(148, 163, 184, 0.2)";
 }
 
 function setReportFeedback(message, isError = false) {
   if (!reportFeedback) return;
+  if (!message) {
+    reportFeedback.textContent = "";
+    reportFeedback.style.display = "none";
+    return;
+  }
+  reportFeedback.style.display = "block";
   reportFeedback.textContent = message;
-  reportFeedback.style.color = isError ? "#ff6b6b" : "#d1fae5";
+  reportFeedback.style.color = isError ? "#fca5a5" : "#d1fae5";
 }
 
 function setAuthButtonsDisabled(disabled) {
-  const loginBtn = document.getElementById("btn-login");
   if (loginBtn) loginBtn.disabled = disabled;
   if (signupBtn) signupBtn.disabled = disabled;
   if (logoutBtn) logoutBtn.disabled = disabled;
@@ -65,7 +81,7 @@ function setAuthButtonsDisabled(disabled) {
 
 function toggleAuthenticatedUI(user) {
   currentUser = user || null;
-  hideSplashScreen();
+  hideLegacyOverlays();
 
   if (authPanel) {
     authPanel.style.display = "block";
@@ -74,7 +90,7 @@ function toggleAuthenticatedUI(user) {
 
   if (user) {
     if (loginForm) loginForm.style.display = "none";
-    if (logoutBtn) logoutBtn.style.display = "inline-block";
+    if (logoutBtn) logoutBtn.style.display = "inline-flex";
     if (appContent) {
       appContent.style.display = "block";
       appContent.hidden = false;
@@ -89,15 +105,20 @@ function toggleAuthenticatedUI(user) {
     if (logoutBtn) logoutBtn.style.display = "none";
     if (appContent) appContent.style.display = "none";
     if (reportsList) reportsList.innerHTML = "";
-    setStatus("Please log in to continue.");
+    setStatus("Please log in or sign up to continue.");
   }
 }
 
 async function loginUser(email, password) {
   if (!sb) {
-    setStatus("Supabase SDK load nahi hua.", true);
+    setStatus("Supabase SDK load nahi hua. Internet/CDN check karo.", true);
     return null;
   }
+  if (!email || !password) {
+    setStatus("Email aur password dono bharo.", true);
+    return null;
+  }
+
   setAuthButtonsDisabled(true);
   setStatus("Logging in...");
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -112,9 +133,14 @@ async function loginUser(email, password) {
 
 async function signupUser(email, password) {
   if (!sb) {
-    setStatus("Supabase SDK load nahi hua.", true);
+    setStatus("Supabase SDK load nahi hua. Internet/CDN check karo.", true);
     return null;
   }
+  if (!email || !password) {
+    setStatus("Sign up ke liye email aur password dono bharo.", true);
+    return null;
+  }
+
   setAuthButtonsDisabled(true);
   setStatus("Creating account...");
   const { data, error } = await sb.auth.signUp({
@@ -128,8 +154,14 @@ async function signupUser(email, password) {
     setStatus(`Signup failed: ${error.message}`, true);
     return null;
   }
-  setStatus("Signup successful. Email verification check karo (agar enabled hai).");
-  return data.user;
+
+  if (data?.session?.user) {
+    toggleAuthenticatedUI(data.session.user);
+    return data.session.user;
+  }
+
+  setStatus("Account created! Email verification inbox/spam check karo.");
+  return data?.user || null;
 }
 
 async function logoutUser() {
@@ -222,13 +254,7 @@ document.addEventListener("click", async (e) => {
 
   if (target.id === "btn-signup") {
     e.preventDefault();
-    const email = emailInput?.value.trim() || "";
-    const password = passwordInput?.value || "";
-    if (!email || !password) {
-      setStatus("Email aur password dono bharo.", true);
-      return;
-    }
-    await signupUser(email, password);
+    await signupUser(emailInput?.value.trim() || "", passwordInput?.value || "");
   } else if (target.id === "btn-logout") {
     e.preventDefault();
     await logoutUser();
@@ -245,7 +271,7 @@ document.addEventListener("click", async (e) => {
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  if (installBtn) installBtn.style.display = "inline-block";
+  if (installBtn) installBtn.style.display = "inline-flex";
 });
 
 if (reportForm) {
@@ -262,8 +288,7 @@ if (reportForm) {
 }
 
 async function initAuth() {
-  hideSplashScreen();
-  setTimeout(hideSplashScreen, 1200);
+  hideLegacyOverlays();
 
   if (!sb) {
     toggleAuthenticatedUI(null);
@@ -289,6 +314,6 @@ async function initAuth() {
   }
 }
 
-window.addEventListener("DOMContentLoaded", hideSplashScreen);
-window.addEventListener("load", hideSplashScreen);
+window.addEventListener("DOMContentLoaded", hideLegacyOverlays);
+window.addEventListener("load", hideLegacyOverlays);
 initAuth();
