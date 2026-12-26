@@ -661,6 +661,27 @@ document.getElementById('emailSignupBtn').onclick = async () => {
   await submitEmailAuth('signup');
 };
 
+window.downloadReportMedia = async (id) => {
+  const r = state.reports.find(x => x.id === id);
+  if (!r || !r.mediaUrl) return;
+  const ext = inferMediaType(r.mediaUrl, r.mediaType) === 'video' ? 'mp4' : 'jpg';
+  const filename = `akhiri-pukar-${r.id}.${ext}`;
+  try {
+    const res = await fetch(r.mediaUrl);
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  } catch {
+    window.open(r.mediaUrl, '_blank', 'noopener');
+  }
+};
+
 window.openPostModal = id => {
   const r = state.reports.find(x => x.id === id);
   if (!r) return;
