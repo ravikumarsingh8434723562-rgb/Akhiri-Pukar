@@ -4,7 +4,7 @@ window.AKHIRI_CONFIG = {
   siteUrl: 'https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/'
 };
 
-const MEDIA_BUCKET = 'reports-media';
+const MEDIA_BUCKET = 'report-media';
 
 const supabaseClient = (window.supabase && window.AKHIRI_CONFIG.supabaseUrl && window.AKHIRI_CONFIG.supabaseAnonKey)
   ? window.supabase.createClient(window.AKHIRI_CONFIG.supabaseUrl, window.AKHIRI_CONFIG.supabaseAnonKey, {
