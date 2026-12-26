@@ -149,7 +149,7 @@
       font-weight: 700;
       overflow: hidden;
     }
-    .uid { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+    .uid { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .badge-earned {
       font-size: 10px;
       padding: 2px 6px;
@@ -545,7 +545,10 @@
         <button id="closeNotif" class="icon-btn">✕</button>
       </div>
       <div id="notifList" class="form-stack"></div>
-      <button id="markAllReadBtn" type="button" class="btn">Mark all read</button>
+      <div class="btn-row">
+        <button id="refreshNotifBtn" type="button" class="btn" onclick="document.getElementById('openNotifBtn').click()">Refresh</button>
+        <button id="markAllReadBtn" type="button" class="btn">Mark all read</button>
+      </div>
     </div>
   </div>
 
