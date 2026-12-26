@@ -41,6 +41,9 @@
           <input id="authEmail" type="email" placeholder="name@gmail.com" required />
           <label class="lbl" for="authPass">Password</label>
           <input id="authPass" type="password" placeholder="Min 6 characters" minlength="6" required />
+          <div style="text-align:right;margin:-4px 0 10px;">
+            <button id="forgotPassBtn" type="button" style="background:none;border:none;color:#93c5fd;font-size:12px;cursor:pointer;padding:0;">Forgot Password?</button>
+          </div>
           <div class="row" style="gap:10px;">
             <button id="emailLoginBtn" class="primary-btn" style="flex:1;" type="submit">Login</button>
             <button id="emailSignupBtn" class="secondary-btn" style="flex:1;" type="button">Sign Up</button>
@@ -71,9 +74,11 @@
 
         <div id="liveCamBox" class="preview-box hidden">
           <video id="liveVideo" autoplay playsinline muted></video>
-          <div class="cam-actions">
-            <button type="button" id="snapPhotoBtn" class="primary-btn">Capture Photo</button>
-            <button type="button" id="stopCamBtn" class="file-pick" style="width:auto;">Cancel</button>
+          <div id="camRecStatus" class="file-status hidden" style="text-align:center;color:#fca5a5;margin:6px 0;"></div>
+          <div class="cam-actions" style="display:flex;gap:8px;">
+            <button type="button" id="snapPhotoBtn" class="primary-btn" style="flex:1;">Photo</button>
+            <button type="button" id="recordVideoBtn" class="secondary-btn" style="flex:1;">Video (30s)</button>
+            <button type="button" id="stopCamBtn" class="file-pick" style="width:auto;flex:0 0 auto;">Cancel</button>
           </div>
         </div>
 
@@ -112,7 +117,7 @@
       <div class="ig-top">
         <div class="ig-top-left">
           <button id="closeProfile" class="close-btn">&larr;</button>
-          <span id="pHandle">ravi.si_ngh__</span>
+          <span id="pHandle">new_user</span>
         </div>
         <div class="ig-top-icons">
           <button id="openNotifBtn" class="notif-btn" title="False Info Alerts">
@@ -126,12 +131,12 @@
       <div class="ig-hero">
         <div class="ig-avatar-wrap">
           <div id="pNote" class="ig-note">Ask friends anything...</div>
-          <div id="pAvatar" class="ig-avatar">R</div>
+          <div id="pAvatar" class="ig-avatar"></div>
           <button id="quickAvatarBtn" class="ig-avatar-plus" title="Change Photo">+</button>
           <input type="file" id="avatarFileInput" accept="image/*" hidden />
         </div>
         <div class="ig-meta">
-          <div id="pName" class="ig-display">Ravi Raushan</div>
+          <div id="pName" class="ig-display">New User</div>
           <div class="ig-stats">
             <div><strong id="pPosts">0</strong><span>posts</span></div>
             <div><strong id="pFollowers">0</strong><span>followers</span></div>
@@ -187,7 +192,7 @@
 
       <div class="ig-hero">
         <div class="ig-avatar-wrap">
-          <div id="cAvatar" class="ig-avatar">U</div>
+          <div id="cAvatar" class="ig-avatar"></div>
         </div>
         <div class="ig-meta">
           <div id="cName" class="ig-display">Civic Reporter</div>
@@ -200,7 +205,7 @@
       </div>
 
       <div class="ig-pills">
-        <span class="ig-pill" id="cLoc">Patna, Bihar</span>
+        <span class="ig-pill" id="cLoc">City, State</span>
         <span class="ig-pill" id="cVerified">Unverified</span>
       </div>
 
@@ -252,7 +257,8 @@
       <div class="sheet-head"><h3>Edit Profile</h3><button id="closeEdit" class="close-btn">&times;</button></div>
       <form id="editForm">
         <label class="lbl" for="eHandle">Username</label>
-        <input id="eHandle" required />
+        <input id="eHandle" placeholder="e.g. ravi_patna" required />
+        <div id="eHandleHint" style="font-size:11px;color:#94a3b8;margin:-6px 0 8px;">No spaces allowed (a-z, 0-9, _ , .)</div>
         <label class="lbl" for="eName">Name</label>
         <input id="eName" required />
         <div class="row">
