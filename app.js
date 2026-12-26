@@ -104,7 +104,15 @@ const state = {
     flags: 0,
     resolved: false,
     comments: [{ user: 'local_user', text: 'Sahi report hai.' }]
-  }]
+  }],
+  social: {
+    followersByAuthId: {},
+    followingAuthIds: [],
+    handleToAuthId: {},
+    likesByPost: {},
+    commentsByPost: {},
+    creditsByHandle: {}
+  }
 };
 
 const save = () => {
@@ -186,6 +194,190 @@ function requireAuth(onAuthorized, openProfileAfter = false) {
   state.pendingAuthAction = onAuthorized;
   state.openProfileAfterAuth = openProfileAfter;
   authPage.classList.remove('hidden');
+}
+
+function resolveTargetAuthId(handle, reportObj = null) {
+  if (reportObj && reportObj.ownerAuthId) return reportObj.ownerAuthId;
+  const key = (handle || '').toLowerCase();
+  return state.social.handleToAuthId[key] || '';
+}
+
+function getFollowerCountForHandle(handle, authId = '') {
+  const uid = authId || resolveTargetAuthId(handle);
+  if (uid && Array.isArray(state.social.followersByAuthId[uid])) {
+    return state.social.followersByAuthId[uid].length;
+  }
+  return state.creators[handle]?.followers || 0;
+}
+
+function isFollowingHandle(handle, authId = '') {
+  const uid = authId || resolveTargetAuthId(handle);
+  if (uid && state.auth.userId) {
+    return state.social.followingAuthIds.includes(uid);
+  }
+  return state.followingIds.includes(handle);
+}
+
+function getPostComments(postId, fallbackComments = []) {
+  const cloudList = state.social.commentsByPost[String(postId)];
+  if (Array.isArray(cloudList)) return cloudList;
+  return Array.isArray(fallbackComments) ? fallbackComments : [];
+}
+
+function getPostLikesCount(r) {
+  const cloudLikes = state.social.likesByPost[String(r.id)];
+  if (Array.isArray(cloudLikes)) {
+    return Math.max(Number(r.likes || 0), cloudLikes.length);
+  }
+  return Number(r.likes || 0);
+}
+
+function getSharedCredits(handle) {
+  const userPosts = state.reports.filter(r => r.userId === handle);
+  const likes = userPosts.reduce((acc, r) => acc + getPostLikesCount(r), 0);
+  const comments = userPosts.reduce((acc, r) => acc + getPostComments(r.id, r.comments).length, 0);
+  const flags = userPosts.reduce((acc, r) => acc + (r.flags || 0), 0);
+  const followers = getFollowerCountForHandle(handle);
+  return Math.max(0, userPosts.length * 10 + likes * 2 + comments * 3 + followers * 5 - flags * 4);
+}
+
+async function sendSocialNotification(recipientId, type, postId, message) {
+  if (!supabaseClient || !state.auth.loggedIn || !state.auth.userId || !recipientId) return;
+  if (recipientId === state.auth.userId) return;
+  try {
+    await supabaseClient.from('notifications').insert({
+      recipient_id: recipientId,
+      actor_id: state.auth.userId,
+      actor_username: state.user.id || state.auth.email || 'user',
+      type,
+      post_id: postId ? String(postId) : null,
+      message,
+      is_read: false
+    });
+  } catch (err) {
+    console.warn('Notification insert warning:', err);
+  }
+}
+
+async function hydrateSocialFromSupabase() {
+  if (!supabaseClient) return;
+  try {
+    const { data: profiles } = await supabaseClient
+      .from('profiles')
+      .select('id, username, name, city, state');
+    if (Array.isArray(profiles)) {
+      const map = {};
+      profiles.forEach(p => {
+        if (p.username) map[p.username.toLowerCase()] = p.id;
+        const c = ensureCreator(p.username || p.id, p.city || 'City', p.state || 'State');
+        c.name = p.name || c.name;
+        c.city = p.city || c.city;
+        c.state = p.state || c.state;
+      });
+      state.social.handleToAuthId = map;
+    }
+
+    const { data: follows } = await supabaseClient
+      .from('follows')
+      .select('follower_id, following_id');
+    if (Array.isArray(follows)) {
+      const followersMap = {};
+      const followingList = [];
+      follows.forEach(row => {
+        if (!followersMap[row.following_id]) followersMap[row.following_id] = [];
+        if (!followersMap[row.following_id].includes(row.follower_id)) {
+          followersMap[row.following_id].push(row.follower_id);
+        }
+        if (state.auth.userId && row.follower_id === state.auth.userId) {
+          followingList.push(row.following_id);
+        }
+      });
+      state.social.followersByAuthId = followersMap;
+      state.social.followingAuthIds = followingList;
+
+      if (state.auth.userId) {
+        state.user.followers = (followersMap[state.auth.userId] || []).length;
+        state.user.following = followingList.length;
+        state.followingIds = Object.entries(state.social.handleToAuthId)
+          .filter(([, uid]) => followingList.includes(uid))
+          .map(([handle]) => handle);
+      }
+
+      Object.entries(state.social.handleToAuthId).forEach(([handle, uid]) => {
+        const c = ensureCreator(handle);
+        c.followers = (followersMap[uid] || []).length;
+      });
+    }
+
+    const { data: likes } = await supabaseClient
+      .from('post_likes')
+      .select('post_id, user_id');
+    if (Array.isArray(likes)) {
+      const likesMap = {};
+      likes.forEach(row => {
+        const key = String(row.post_id);
+        if (!likesMap[key]) likesMap[key] = [];
+        likesMap[key].push(row.user_id);
+        if (state.auth.userId && row.user_id === state.auth.userId) {
+          state.votes[key] = 'like';
+        }
+      });
+      state.social.likesByPost = likesMap;
+    }
+
+    const { data: comments } = await supabaseClient
+      .from('post_comments')
+      .select('id, post_id, user_id, author_username, body, created_at')
+      .order('created_at', { ascending: true });
+    if (Array.isArray(comments)) {
+      const commentsMap = {};
+      comments.forEach(row => {
+        const key = String(row.post_id);
+        if (!commentsMap[key]) commentsMap[key] = [];
+        commentsMap[key].push({
+          id: row.id,
+          user: row.author_username || 'user',
+          text: row.body,
+          createdAt: row.created_at
+        });
+      });
+      state.social.commentsByPost = commentsMap;
+    }
+
+    if (state.auth.loggedIn && state.auth.userId) {
+      const { data: notifs } = await supabaseClient
+        .from('notifications')
+        .select('id, actor_username, type, post_id, message, is_read, created_at')
+        .eq('recipient_id', state.auth.userId)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (Array.isArray(notifs)) {
+        const cloudNotifs = notifs.map(n => ({
+          id: n.id,
+          userId: n.actor_username || 'user',
+          type: n.type,
+          postId: n.post_id,
+          area: n.type === 'follow' ? 'New Follower' : (n.type === 'like' ? 'Post Like' : 'New Comment'),
+          reason: n.message || `${n.actor_username || 'Someone'} interacted with you.`,
+          time: n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+          read: !!n.is_read,
+          fromCloud: true
+        }));
+        const localAlerts = state.notifications.filter(x => !x.fromCloud);
+        state.notifications = [...cloudNotifs, ...localAlerts];
+      }
+    }
+
+    save();
+    renderTopBar();
+    renderFeed();
+    if (!profilePage.classList.contains('hidden')) renderProfile();
+    if (!creatorPage.classList.contains('hidden') && state.activeCreatorId) {
+      renderCreatorProfile(state.activeCreatorId);
+    }
+  } catch (err) {
+    console.warn('Social hydrate warning:', err);
+  }
 }
 
 async function syncProfileToSupabase(profile) {
@@ -319,6 +511,9 @@ async function fetchSharedReports() {
     state.reports = [...pendingLocal, ...mapped].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
     mapped.forEach(r => {
+      if (r.ownerAuthId && r.userId) {
+        state.social.handleToAuthId[r.userId.toLowerCase()] = r.ownerAuthId;
+      }
       if (!state.creators[r.userId]) {
         state.creators[r.userId] = {
           id: r.userId,
@@ -335,6 +530,7 @@ async function fetchSharedReports() {
     save();
     renderFeed();
     if (!profilePage.classList.contains('hidden')) renderProfile();
+    await hydrateSocialFromSupabase();
   } catch (err) {
     console.warn('Fetch reports error:', err);
   }
@@ -376,6 +572,7 @@ function applySupabaseSession(session) {
     save();
     renderTopBar();
     hydrateProfileFromSupabase(userId, email);
+    hydrateSocialFromSupabase();
     if (!wasLoggedIn && !authPage.classList.contains('hidden')) {
       completeLoginSuccess(email, provider, userId);
     } else if (!profilePage.classList.contains('hidden')) {
@@ -403,7 +600,8 @@ async function initSupabaseAuth() {
 function getStatusInfo(r) {
   if (r.resolved) return { label: 'Resolved', cls: 'resolved' };
   if ((r.flags || 0) >= 5) return { label: 'Under Review', cls: 'review' };
-  if (r.likes >= 10 && (r.flags || 0) === 0 && r.likes > r.dislikes * 3) {
+  const likesCount = getPostLikesCount(r);
+  if (likesCount >= 10 && (r.flags || 0) === 0 && likesCount > r.dislikes * 3) {
     return { label: 'Verified', cls: 'verified' };
   }
   return { label: 'Submitted', cls: '' };
@@ -411,7 +609,7 @@ function getStatusInfo(r) {
 
 function computeTrustScore(userId) {
   const userReports = state.reports.filter(r => r.userId === userId);
-  const likes = userReports.reduce((acc, r) => acc + r.likes, 0);
+  const likes = userReports.reduce((acc, r) => acc + getPostLikesCount(r), 0);
   const dislikes = userReports.reduce((acc, r) => acc + r.dislikes, 0);
   const flags = userReports.reduce((acc, r) => acc + (r.flags || 0), 0);
   const resolvedBonus = userReports.filter(r => r.resolved).length * 5;
@@ -489,9 +687,12 @@ function renderFeed() {
     const isSaved = state.saved.includes(r.id);
     const isFlagged = state.flaggedReports.includes(r.id);
     const isOwn = isOwnReport(r);
-    const isFollowing = state.followingIds.includes(r.userId);
+    const isFollowing = isFollowingHandle(r.userId, r.ownerAuthId);
     const st = getStatusInfo(r);
     const reporterVerified = isVerifiedReporter(r.userId);
+    const likesCount = getPostLikesCount(r);
+    const commentsCount = getPostComments(r.id, r.comments).length;
+    const credits = getSharedCredits(r.userId);
 
     const displayHandle = isOwn ? state.user.id : r.userId;
     const leftAvatar = isOwn && state.user.avatar
@@ -517,18 +718,18 @@ function renderFeed() {
             <div class="creator-trigger" onclick="openUserProfile('${displayHandle}', '${r.city}', '${r.state}')">
               <div class="dot">${leftAvatar}</div>
               <div>
-                <div class="uid">${displayHandle} ${reporterVerified ? '<span class="badge-earned">Verified</span>' : ''}</div>
+                <div class="uid">${displayHandle} ${reporterVerified ? '<span class="badge-earned">Verified</span>' : ''} <span class="badge-earned">${credits} Cr</span></div>
                 <div class="loc">${r.area} • ${r.city}, ${r.state}</div>
               </div>
             </div>
-            ${!isOwn ? `<button class="follow-btn ${isFollowing ? 'active' : ''}" onclick="toggleFollow('${r.userId}')">${isFollowing ? 'Following' : 'Follow'}</button>` : ''}
+            ${!isOwn ? `<button class="follow-btn ${isFollowing ? 'active' : ''}" onclick="toggleFollow('${r.userId}', '${r.ownerAuthId || ''}')">${isFollowing ? 'Following' : 'Follow'}</button>` : ''}
           </div>
           <div class="desc"><strong>${r.cat}:</strong> ${r.desc}</div>
         </div>
         <div class="rail">
-          <button class="rail-btn ${v === 'like' ? 'locked' : ''}" onclick="castVote('${r.id}','like')">👍<span>${r.likes}</span></button>
+          <button class="rail-btn ${v === 'like' ? 'locked' : ''}" onclick="castVote('${r.id}','like')">👍<span>${likesCount}</span></button>
           <button class="rail-btn ${v === 'dislike' ? 'locked' : ''}" onclick="castVote('${r.id}','dislike')">👎<span>${r.dislikes}</span></button>
-          <button class="rail-btn" onclick="openComments('${r.id}')">💬<span>${r.comments.length}</span></button>
+          <button class="rail-btn" onclick="openComments('${r.id}')">💬<span>${commentsCount}</span></button>
           <button class="rail-btn ${isFlagged ? 'flagged' : ''}" onclick="flagFalseInfo('${r.id}')" title="False Info">⚠<span>${r.flags || 0}</span></button>
           <button class="rail-btn" onclick="shareReport('${r.id}')">➤<span>Share</span></button>
           <button class="rail-btn ${isSaved ? 'locked' : ''}" onclick="toggleSave('${r.id}')">🔖<span>${isSaved ? 'Saved' : 'Save'}</span></button>
@@ -544,21 +745,26 @@ function renderProfile() {
   const savedList = state.reports.filter(r => state.saved.includes(r.id));
   const score = computeTrustScore(u.id);
   const verified = isVerifiedReporter(u.id);
+  const followersCount = getFollowerCountForHandle(u.id, state.auth.userId);
+  const followingCount = state.auth.userId && state.social.followingAuthIds.length
+    ? state.social.followingAuthIds.length
+    : state.followingIds.length;
+  const credits = getSharedCredits(u.id);
 
   document.getElementById('pHandle').textContent = u.id || 'new_user';
   document.getElementById('pName').textContent = u.name || 'New User';
   document.getElementById('pNote').textContent = u.note || 'Ask friends anything...';
   document.getElementById('pBio').textContent = u.bio || '';
   document.getElementById('pPosts').textContent = uploads.length;
-  document.getElementById('pFollowers').textContent = u.followers;
-  document.getElementById('pFollowing').textContent = state.followingIds.length;
+  document.getElementById('pFollowers').textContent = followersCount;
+  document.getElementById('pFollowing').textContent = followingCount;
   document.getElementById('pillAge').textContent = `Age: ${u.age || '00'}`;
   document.getElementById('pillLoc').textContent = `${u.city || 'City'}, ${u.state || 'State'}`;
   const vPill = document.getElementById('pillVerified');
   vPill.textContent = verified ? 'Verified Reporter' : 'Unverified';
   vPill.classList.toggle('verified', verified);
   document.getElementById('pillAuth').textContent = state.auth.loggedIn ? `Gmail: ${state.auth.email}` : 'Guest';
-  document.getElementById('trustScore').textContent = `${score} / 100`;
+  document.getElementById('trustScore').textContent = `${score} / 100 • ${credits} Cr`;
   document.getElementById('trustFill').style.width = `${score}%`;
   document.getElementById('trustDesc').textContent = verified ? 'Earned Verified Reporter (85+ trust, 0 flags)' : 'Need 2+ reports, 0 flags & 85+ trust for Verified';
 
@@ -798,21 +1004,24 @@ catInput.onchange = checkDuplicateNearby;
 function renderCreatorProfile(uid) {
   const c = ensureCreator(uid);
   const posts = state.reports.filter(r => r.userId === uid);
-  const isFollowing = state.followingIds.includes(uid);
+  const targetAuthId = resolveTargetAuthId(uid, posts[0]);
+  const isFollowing = isFollowingHandle(uid, targetAuthId);
   const score = computeTrustScore(uid);
   const verified = isVerifiedReporter(uid);
+  const followersCount = getFollowerCountForHandle(uid, targetAuthId);
+  const credits = getSharedCredits(uid);
 
   document.getElementById('cHandle').textContent = c.id;
   document.getElementById('cName').textContent = c.name;
   document.getElementById('cAvatar').innerHTML = c.id ? c.id[0].toUpperCase() : getSilhouetteAvatarSvg();
   document.getElementById('cPosts').textContent = posts.length;
-  document.getElementById('cFollowers').textContent = c.followers;
+  document.getElementById('cFollowers').textContent = followersCount;
   document.getElementById('cFollowing').textContent = c.following;
   document.getElementById('cLoc').textContent = `${c.city || 'City'}, ${c.state || 'State'}`;
   const cVer = document.getElementById('cVerified');
   cVer.textContent = verified ? 'Verified Reporter' : 'Unverified';
   cVer.classList.toggle('verified', verified);
-  document.getElementById('cTrustScore').textContent = `${score} / 100`;
+  document.getElementById('cTrustScore').textContent = `${score} / 100 • ${credits} Cr`;
   document.getElementById('cTrustFill').style.width = `${score}%`;
   document.getElementById('cFlagsInfo').textContent = `False info flags: ${c.flags || 0}`;
 
@@ -838,16 +1047,40 @@ window.openUserProfile = (uid, city = 'City', stateName = 'State') => {
   creatorPage.classList.remove('hidden');
 };
 
-window.toggleFollow = (uid) => {
-  requireAuth(() => {
+window.toggleFollow = (uid, targetAuthId = '') => {
+  requireAuth(async () => {
     if (uid === state.user.id) return;
     const c = ensureCreator(uid);
-    if (state.followingIds.includes(uid)) {
+    const resolvedId = targetAuthId || resolveTargetAuthId(uid);
+    const alreadyFollowing = isFollowingHandle(uid, resolvedId);
+
+    if (alreadyFollowing) {
       state.followingIds = state.followingIds.filter(x => x !== uid);
+      if (resolvedId) {
+        state.social.followingAuthIds = state.social.followingAuthIds.filter(x => x !== resolvedId);
+        state.social.followersByAuthId[resolvedId] = (state.social.followersByAuthId[resolvedId] || []).filter(x => x !== state.auth.userId);
+      }
       c.followers = Math.max(0, (c.followers || 0) - 1);
+      if (supabaseClient && state.auth.userId && resolvedId) {
+        await supabaseClient.from('follows').delete().eq('follower_id', state.auth.userId).eq('following_id', resolvedId);
+      }
     } else {
-      state.followingIds.push(uid);
+      if (!state.followingIds.includes(uid)) state.followingIds.push(uid);
+      if (resolvedId) {
+        if (!state.social.followingAuthIds.includes(resolvedId)) state.social.followingAuthIds.push(resolvedId);
+        if (!state.social.followersByAuthId[resolvedId]) state.social.followersByAuthId[resolvedId] = [];
+        if (state.auth.userId && !state.social.followersByAuthId[resolvedId].includes(state.auth.userId)) {
+          state.social.followersByAuthId[resolvedId].push(state.auth.userId);
+        }
+      }
       c.followers = (c.followers || 0) + 1;
+      if (supabaseClient && state.auth.userId && resolvedId) {
+        await supabaseClient.from('follows').upsert({
+          follower_id: state.auth.userId,
+          following_id: resolvedId
+        }, { onConflict: 'follower_id,following_id' });
+        await sendSocialNotification(resolvedId, 'follow', null, `@${state.user.id} ne aapko follow kiya.`);
+      }
     }
     state.user.following = state.followingIds.length;
     save(); renderFeed(); renderProfile();
@@ -856,7 +1089,7 @@ window.toggleFollow = (uid) => {
 };
 
 window.flagFalseInfo = (reportId) => {
-  requireAuth(() => {
+  requireAuth(async () => {
     const r = state.reports.find(x => x.id === reportId);
     if (!r) return;
     if (isOwnReport(r)) return alert('Apni khud ki report par flag nahi laga sakte.');
@@ -870,6 +1103,8 @@ window.flagFalseInfo = (reportId) => {
       id: 'n' + Date.now(), reportId, userId: r.userId, area: `${r.area}, ${r.city}`,
       reason, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), read: false
     });
+    const recipientId = resolveTargetAuthId(r.userId, r);
+    await sendSocialNotification(recipientId, 'comment', r.id, `Flag on ${r.area}: ${reason}`);
     save(); renderFeed(); renderProfile();
     if (state.activeCreatorId === r.userId) renderCreatorProfile(r.userId);
     alert('False info flag lag gaya (-1 trust point).');
@@ -926,12 +1161,29 @@ function setPreview(url, type, label, isLive = false) {
 }
 
 window.castVote = (id, type) => {
-  requireAuth(() => {
+  requireAuth(async () => {
     if (state.votes[id]) return alert('Vote lock ho chuka hai.');
     const r = state.reports.find(x => x.id === id);
     if (!r) return;
     state.votes[id] = type;
-    type === 'like' ? r.likes++ : r.dislikes++;
+    if (type === 'like') {
+      r.likes++;
+      const key = String(id);
+      if (!state.social.likesByPost[key]) state.social.likesByPost[key] = [];
+      if (state.auth.userId && !state.social.likesByPost[key].includes(state.auth.userId)) {
+        state.social.likesByPost[key].push(state.auth.userId);
+      }
+      if (supabaseClient && state.auth.userId) {
+        await supabaseClient.from('post_likes').upsert({
+          post_id: key,
+          user_id: state.auth.userId
+        }, { onConflict: 'post_id,user_id' });
+        const recipientId = resolveTargetAuthId(r.userId, r);
+        await sendSocialNotification(recipientId, 'like', key, `@${state.user.id} ne aapki post ko like kiya.`);
+      }
+    } else {
+      r.dislikes++;
+    }
     save(); renderFeed(); renderProfile();
   });
 };
@@ -971,7 +1223,9 @@ document.getElementById('openProfile').onclick = () => {
 document.getElementById('closeProfile').onclick = () => profilePage.classList.add('hidden');
 document.getElementById('closeCreator').onclick = () => { creatorPage.classList.add('hidden'); state.activeCreatorId = null; };
 
-document.getElementById('creatorFollowBtn').onclick = () => { if (state.activeCreatorId) toggleFollow(state.activeCreatorId); };
+document.getElementById('creatorFollowBtn').onclick = () => {
+  if (state.activeCreatorId) toggleFollow(state.activeCreatorId, resolveTargetAuthId(state.activeCreatorId));
+};
 document.getElementById('creatorFlagBtn').onclick = () => {
   const latest = state.reports.find(r => r.userId === state.activeCreatorId);
   if (latest) flagFalseInfo(latest.id);
@@ -980,12 +1234,22 @@ document.getElementById('creatorFlagBtn').onclick = () => {
 function renderNotifs() {
   const el = document.getElementById('notifList');
   el.innerHTML = state.notifications.length
-    ? state.notifications.map(n => `<div class="notif-item ${n.read ? 'read' : ''}"><strong>False Info Flag:</strong> @${n.userId} (${n.area})<div style="margin-top:4px;">${n.reason}</div><div class="notif-meta">${n.time} • ${n.read ? 'Read' : 'Unread'}</div></div>`).join('')
-    : '<div class="notif-item read">Koi false-info alert nahi hai.</div>';
+    ? state.notifications.map(n => `<div class="notif-item ${n.read ? 'read' : ''}"><strong>${n.area || 'Activity'}:</strong> @${n.userId}<div style="margin-top:4px;">${n.reason}</div><div class="notif-meta">${n.time} • ${n.read ? 'Read' : 'Unread'}</div></div>`).join('')
+    : '<div class="notif-item read">Koi notification nahi hai.</div>';
 }
-document.getElementById('openNotifBtn').onclick = () => { renderNotifs(); notifModal.classList.remove('hidden'); };
+document.getElementById('openNotifBtn').onclick = async () => {
+  await hydrateSocialFromSupabase();
+  renderNotifs();
+  notifModal.classList.remove('hidden');
+};
 document.getElementById('closeNotif').onclick = () => notifModal.classList.add('hidden');
-document.getElementById('markAllReadBtn').onclick = () => { state.notifications.forEach(n => { n.read = true; }); save(); renderNotifs(); renderNotifBadge(); };
+document.getElementById('markAllReadBtn').onclick = async () => {
+  state.notifications.forEach(n => { n.read = true; });
+  if (supabaseClient && state.auth.loggedIn && state.auth.userId) {
+    await supabaseClient.from('notifications').update({ is_read: true }).eq('recipient_id', state.auth.userId).eq('is_read', false);
+  }
+  save(); renderNotifs(); renderNotifBadge();
+};
 
 const tabUploadsGrid = document.getElementById('tabUploadsGrid');
 const tabSavedGrid = document.getElementById('tabSavedGrid');
@@ -1220,21 +1484,53 @@ document.getElementById('uploadForm').onsubmit = async e => {
 };
 
 window.openComments = id => {
-  requireAuth(() => {
+  requireAuth(async () => {
     state.activeCommentId = id;
     const r = state.reports.find(x => x.id === id);
-    document.getElementById('commentList').innerHTML = r.comments.length
-      ? r.comments.map(c => `<div class="comment"><strong>${c.user}:</strong> ${c.text}</div>`).join('')
+    const list = getPostComments(id, r?.comments || []);
+    document.getElementById('commentList').innerHTML = list.length
+      ? list.map(c => `<div class="comment"><strong>${c.user}:</strong> ${c.text}</div>`).join('')
       : '<div class="comment">Pehla opinion likho.</div>';
     commentModal.classList.remove('hidden');
+    await hydrateSocialFromSupabase();
+    const refreshed = getPostComments(id, r?.comments || []);
+    document.getElementById('commentList').innerHTML = refreshed.length
+      ? refreshed.map(c => `<div class="comment"><strong>${c.user}:</strong> ${c.text}</div>`).join('')
+      : '<div class="comment">Pehla opinion likho.</div>';
   });
 };
 document.getElementById('closeComment').onclick = () => commentModal.classList.add('hidden');
-document.getElementById('commentForm').onsubmit = e => {
+document.getElementById('commentForm').onsubmit = async e => {
   e.preventDefault();
   const r = state.reports.find(x => x.id === state.activeCommentId); if (!r) return;
-  r.comments.push({ user: state.user.id, text: commentInput.value.trim() });
-  commentInput.value = ''; save(); openComments(r.id); renderFeed();
+  const text = commentInput.value.trim();
+  if (!text) return;
+
+  const entry = { user: state.user.id, text };
+  r.comments.push(entry);
+  const key = String(r.id);
+  if (!state.social.commentsByPost[key]) state.social.commentsByPost[key] = [];
+  state.social.commentsByPost[key].push(entry);
+
+  if (supabaseClient && state.auth.loggedIn && state.auth.userId) {
+    try {
+      await supabaseClient.from('post_comments').insert({
+        post_id: key,
+        user_id: state.auth.userId,
+        author_username: state.user.id || state.auth.email || 'user',
+        body: text
+      });
+      const recipientId = resolveTargetAuthId(r.userId, r);
+      await sendSocialNotification(recipientId, 'comment', key, `@${state.user.id} ne comment kiya: "${text}"`);
+    } catch (err) {
+      console.warn('Comment sync warning:', err);
+    }
+  }
+
+  commentInput.value = '';
+  save();
+  openComments(r.id);
+  renderFeed();
 };
 
 renderFeed();
