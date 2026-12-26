@@ -142,6 +142,15 @@ const areaInput = document.getElementById('areaInput');
 const cityInput = document.getElementById('cityInput');
 const stateInput = document.getElementById('stateInput');
 const catInput = document.getElementById('catInput');
+const descInput = document.getElementById('descInput');
+const commentInput = document.getElementById('commentInput');
+const eHandle = document.getElementById('eHandle');
+const eName = document.getElementById('eName');
+const eAge = document.getElementById('eAge');
+const eCity = document.getElementById('eCity');
+const eState = document.getElementById('eState');
+const eNote = document.getElementById('eNote');
+const eBio = document.getElementById('eBio');
 const dupWarning = document.getElementById('dupWarning');
 
 let videoObserver = null;
@@ -199,6 +208,42 @@ async function syncProfileToSupabase(profile) {
     if (error) console.warn('Profile sync warning:', error.message);
   } catch (err) {
     console.warn('Profile sync error:', err);
+  }
+}
+
+async function hydrateProfileFromSupabase(uid, email) {
+  if (!supabaseClient || !uid) return;
+  try {
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('id, username, name, age, city, state, note, bio, avatar')
+      .eq('id', uid)
+      .maybeSingle();
+
+    const local = loadUserProfile(email);
+    if (!error && data) {
+      const merged = {
+        ...DEFAULT_USER,
+        ...local,
+        id: data.username || local.id || DEFAULT_USER.id,
+        name: data.name || local.name || DEFAULT_USER.name,
+        age: data.age || local.age || DEFAULT_USER.age,
+        city: data.city || local.city || DEFAULT_USER.city,
+        state: data.state || local.state || DEFAULT_USER.state,
+        note: data.note ?? local.note ?? DEFAULT_USER.note,
+        bio: data.bio ?? local.bio ?? '',
+        avatar: data.avatar || local.avatar || ''
+      };
+      state.user = merged;
+      saveUserProfile(email, merged);
+      save();
+      renderTopBar();
+      if (!profilePage.classList.contains('hidden')) renderProfile();
+    } else if (local.id !== DEFAULT_USER.id || local.name !== DEFAULT_USER.name) {
+      await syncProfileToSupabase(local);
+    }
+  } catch (err) {
+    console.warn('Profile hydrate error:', err);
   }
 }
 
@@ -289,12 +334,13 @@ async function fetchSharedReports() {
 
     save();
     renderFeed();
+    if (!profilePage.classList.contains('hidden')) renderProfile();
   } catch (err) {
     console.warn('Fetch reports error:', err);
   }
 }
 
-function completeLoginSuccess(email, provider = 'email', userId = '') {
+async function completeLoginSuccess(email, provider = 'email', userId = '') {
   const normalizedEmail = (email || '').trim().toLowerCase();
   state.auth = { loggedIn: true, provider, email: normalizedEmail, userId: userId || state.auth.userId || '' };
   state.user = loadUserProfile(normalizedEmail);
@@ -302,8 +348,8 @@ function completeLoginSuccess(email, provider = 'email', userId = '') {
   authPage.classList.add('hidden');
   renderTopBar();
   renderFeed();
-  syncProfileToSupabase(state.user);
-  fetchSharedReports();
+  await hydrateProfileFromSupabase(state.auth.userId, normalizedEmail);
+  await fetchSharedReports();
 
   const shouldOpenProfile = state.openProfileAfterAuth;
   const pending = state.pendingAuthAction;
@@ -329,7 +375,7 @@ function applySupabaseSession(session) {
     state.user = loadUserProfile(email);
     save();
     renderTopBar();
-    syncProfileToSupabase(state.user);
+    hydrateProfileFromSupabase(userId, email);
     if (!wasLoggedIn && !authPage.classList.contains('hidden')) {
       completeLoginSuccess(email, provider, userId);
     } else if (!profilePage.classList.contains('hidden')) {
@@ -626,7 +672,7 @@ async function submitEmailAuth(mode) {
     if (error) return alert(`Sign up failed: ${error.message}`);
 
     if (data.session?.user) {
-      completeLoginSuccess(
+      await completeLoginSuccess(
         data.session.user.email || email,
         data.session.user.app_metadata?.provider || 'email',
         data.session.user.id || ''
@@ -644,7 +690,7 @@ async function submitEmailAuth(mode) {
   }
 
   if (data.session?.user) {
-    completeLoginSuccess(
+    await completeLoginSuccess(
       data.session.user.email || email,
       data.session.user.app_metadata?.provider || 'email',
       data.session.user.id || ''
@@ -978,15 +1024,17 @@ document.getElementById('editForm').onsubmit = async e => {
   );
 
   let takenInDb = false;
-  if (supabaseClient && normalized !== oldId.toLowerCase()) {
+  if (supabaseClient) {
     try {
-      const { data: existing, error: dbErr } = await supabaseClient
+      let query = supabaseClient
         .from('profiles')
         .select('id, username')
         .ilike('username', handle)
         .limit(5);
+      if (state.auth.userId) query = query.neq('id', state.auth.userId);
+      const { data: existing, error: dbErr } = await query;
       if (!dbErr && Array.isArray(existing) && existing.length) {
-        takenInDb = existing.some(row => row.id !== state.auth.userId);
+        takenInDb = true;
       }
     } catch {}
   }
