@@ -708,10 +708,33 @@ document.getElementById('toggleResolveBtn').onclick = () => {
   r.resolved = !r.resolved;
   save(); renderFeed(); renderProfile(); openPostModal(r.id);
 };
-document.getElementById('deletePostBtn').onclick = () => {
-  state.reports = state.reports.filter(x => !(x.id === state.activePostId && isOwnReport(x)));
-  state.saved = state.saved.filter(x => x !== state.activePostId);
-  save(); postModal.classList.add('hidden'); renderFeed(); renderProfile();
+document.getElementById('deletePostBtn').onclick = async () => {
+  const target = state.reports.find(x => x.id === state.activePostId && isOwnReport(x));
+  if (!target) return;
+
+  if (supabaseClient && state.auth.loggedIn && target.synced) {
+    try {
+      const query = supabaseClient.from('reports').delete();
+      const { error } = target.ownerAuthId
+        ? await query.eq('id', target.id).eq('user_id', target.ownerAuthId)
+        : await query.eq('id', target.id);
+
+      if (error) {
+        alert(`DB delete failed: ${error.message}`);
+        return;
+      }
+    } catch (err) {
+      alert('DB delete error aaya, console check karo.');
+      return;
+    }
+  }
+
+  state.reports = state.reports.filter(x => x.id !== target.id);
+  state.saved = state.saved.filter(x => x !== target.id);
+  save();
+  postModal.classList.add('hidden');
+  renderFeed();
+  renderProfile();
 };
 
 function checkDuplicateNearby() {
