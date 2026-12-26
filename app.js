@@ -10,6 +10,47 @@ const supabaseClient = (window.supabase && window.AKHIRI_CONFIG.supabaseUrl && w
     })
   : null;
 
+const DEFAULT_USER = {
+  id: 'new_user',
+  name: 'New User',
+  age: '00',
+  city: 'City',
+  state: 'State',
+  note: 'Ask friends anything...',
+  bio: '',
+  avatar: '',
+  followers: 0,
+  following: 0
+};
+
+function getProfileStorageKey(emailOrId) {
+  const key = (emailOrId || 'guest').toString().trim().toLowerCase();
+  return `ap_profile_${encodeURIComponent(key)}`;
+}
+
+function loadUserProfile(emailOrId) {
+  try {
+    const raw = localStorage.getItem(getProfileStorageKey(emailOrId));
+    if (raw) return { ...DEFAULT_USER, ...JSON.parse(raw) };
+  } catch {}
+  return { ...DEFAULT_USER };
+}
+
+function saveUserProfile(emailOrId, profile) {
+  try {
+    localStorage.setItem(getProfileStorageKey(emailOrId), JSON.stringify({ ...DEFAULT_USER, ...profile }));
+  } catch {}
+}
+
+function getSilhouetteAvatarSvg() {
+  return `<svg viewBox="0 0 24 24" width="60%" height="60%" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>`;
+}
+
+const initialAuth = JSON.parse(localStorage.getItem('ap_auth_v6')) || { loggedIn: false, provider: 'guest', email: '' };
+const initialUser = initialAuth.loggedIn && initialAuth.email
+  ? loadUserProfile(initialAuth.email)
+  : (JSON.parse(localStorage.getItem('ap_u_v6')) || { ...DEFAULT_USER });
+
 const state = {
   tab: 'trend',
   pMode: 'uploads',
@@ -20,23 +61,17 @@ const state = {
   openProfileAfterAuth: false,
   mediaUrl: 'https://images.unsplash.com/photo-1611284446314-60a58ac0deb9?w=720&q=80',
   mediaType: 'image',
+  mediaIsLive: false,
   camStream: null,
+  mediaRecorder: null,
+  recordedChunks: [],
+  recTimer: null,
+  recSeconds: 0,
   locationLocked: false,
-  auth: JSON.parse(localStorage.getItem('ap_auth_v6')) || { loggedIn: false, provider: 'guest', email: '' },
-  user: JSON.parse(localStorage.getItem('ap_u_v6')) || {
-    id: 'ravi.si_ngh__',
-    name: 'Ravi Raushan',
-    age: 22,
-    city: 'Patna',
-    state: 'Bihar',
-    note: 'Ask friends anything...',
-    bio: 'Dev | Coder | Coffee Lover !\nTurning every single obstacle into a story that you will read about tomorrow.',
-    avatar: '',
-    followers: 0,
-    following: 0
-  },
+  auth: initialAuth,
+  user: initialUser,
   creators: JSON.parse(localStorage.getItem('ap_c_v6')) || {
-    USERS231: { id: 'USERS231', name: 'Civic Reporter 231', city: 'Patna', state: 'Bihar', followers: 18, following: 6, flags: 0 }
+    USERS231: { id: 'USERS231', name: 'Civic Reporter 231', city: 'City', state: 'State', followers: 18, following: 6, flags: 0 }
   },
   followingIds: JSON.parse(localStorage.getItem('ap_f_v6')) || [],
   votes: JSON.parse(localStorage.getItem('ap_v_v6')) || {},
@@ -44,17 +79,21 @@ const state = {
   flaggedReports: JSON.parse(localStorage.getItem('ap_fl_v6')) || [],
   notifications: JSON.parse(localStorage.getItem('ap_n_v6')) || [],
   reports: JSON.parse(localStorage.getItem('ap_r_v6')) || [{
-    id: 'r1', userId: 'USERS231', area: 'Khagaul Rd', city: 'Patna', state: 'Bihar',
+    id: 'r1', userId: 'USERS231', area: 'Main Road', city: 'City', state: 'State',
     cat: 'Cleanliness', desc: 'Main road ke paas kachra jama hai.',
     mediaUrl: 'https://images.unsplash.com/photo-1611284446314-60a58ac0deb9?w=720&q=80',
-    mediaType: 'image', likes: 12, dislikes: 1, flags: 0, resolved: false,
-    comments: [{ user: 'patna_boy', text: 'Sahi report hai.' }]
+    mediaType: 'image', isLiveCapture: false, createdAt: 1,
+    likes: 12, dislikes: 1, flags: 0, resolved: false,
+    comments: [{ user: 'local_user', text: 'Sahi report hai.' }]
   }]
 };
 
 const save = () => {
   localStorage.setItem('ap_auth_v6', JSON.stringify(state.auth));
   localStorage.setItem('ap_u_v6', JSON.stringify(state.user));
+  if (state.auth.loggedIn && state.auth.email) {
+    saveUserProfile(state.auth.email, state.user);
+  }
   localStorage.setItem('ap_c_v6', JSON.stringify(state.creators));
   localStorage.setItem('ap_f_v6', JSON.stringify(state.followingIds));
   localStorage.setItem('ap_v_v6', JSON.stringify(state.votes));
@@ -92,6 +131,10 @@ function getAuthRedirectUrl() {
   return window.AKHIRI_CONFIG.siteUrl || `${location.origin}${location.pathname}`;
 }
 
+function isValidUsername(handle) {
+  return /^[a-zA-Z0-9_.]{3,24}$/.test(handle);
+}
+
 function requireAuth(onAuthorized, openProfileAfter = false) {
   if (state.auth && state.auth.loggedIn) {
     return onAuthorized();
@@ -101,11 +144,70 @@ function requireAuth(onAuthorized, openProfileAfter = false) {
   authPage.classList.remove('hidden');
 }
 
+async function syncProfileToSupabase(profile) {
+  if (!supabaseClient || !state.auth.loggedIn) return;
+  try {
+    const { data: sess } = await supabaseClient.auth.getSession();
+    const uid = sess?.session?.user?.id;
+    if (!uid) return;
+    await supabaseClient.from('profiles').upsert({
+      id: uid,
+      email: state.auth.email || '',
+      username: profile.id,
+      name: profile.name,
+      age: String(profile.age || '00'),
+      city: profile.city || 'City',
+      state: profile.state || 'State',
+      note: profile.note || '',
+      bio: profile.bio || '',
+      avatar: profile.avatar || ''
+    }, { onConflict: 'id' });
+  } catch {}
+}
+
+async function fetchSharedReports() {
+  if (!supabaseClient) return;
+  try {
+    const { data, error } = await supabaseClient
+      .from('reports')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error || !Array.isArray(data) || !data.length) return;
+    const mapped = data.map(row => ({
+      id: String(row.id),
+      userId: row.user_handle || row.user_id || 'new_user',
+      area: row.area || 'Local Area',
+      city: row.city || 'City',
+      state: row.state || 'State',
+      cat: row.category || 'Other',
+      desc: row.description || '',
+      mediaUrl: row.media_url || state.mediaUrl,
+      mediaType: row.media_type === 'video' ? 'video' : 'image',
+      isLiveCapture: !!row.is_live_capture,
+      createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+      likes: Number(row.likes || 0),
+      dislikes: Number(row.dislikes || 0),
+      flags: Number(row.flags || 0),
+      resolved: !!row.resolved,
+      comments: Array.isArray(row.comments) ? row.comments : []
+    }));
+    const localOnly = state.reports.filter(r => !mapped.some(m => m.id === r.id) && String(r.id).startsWith('r') && Number(String(r.id).slice(1)) > 1e12);
+    state.reports = [...localOnly, ...mapped].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    save();
+    renderFeed();
+  } catch {}
+}
+
 function completeLoginSuccess(email, provider = 'email') {
-  state.auth = { loggedIn: true, provider, email };
+  const normalizedEmail = (email || '').trim().toLowerCase();
+  state.auth = { loggedIn: true, provider, email: normalizedEmail };
+  state.user = loadUserProfile(normalizedEmail);
   save();
   authPage.classList.add('hidden');
   renderTopBar();
+  renderFeed();
+  syncProfileToSupabase(state.user);
 
   const shouldOpenProfile = state.openProfileAfterAuth;
   const pending = state.pendingAuthAction;
@@ -123,12 +225,14 @@ function completeLoginSuccess(email, provider = 'email') {
 
 function applySupabaseSession(session) {
   if (session?.user) {
-    const email = session.user.email || '';
+    const email = (session.user.email || '').trim().toLowerCase();
     const provider = session.user.app_metadata?.provider || 'email';
     const wasLoggedIn = state.auth.loggedIn;
     state.auth = { loggedIn: true, provider, email };
+    state.user = loadUserProfile(email);
     save();
     renderTopBar();
+    syncProfileToSupabase(state.user);
     if (!wasLoggedIn && !authPage.classList.contains('hidden')) {
       completeLoginSuccess(email, provider);
     } else if (!profilePage.classList.contains('hidden')) {
@@ -136,6 +240,7 @@ function applySupabaseSession(session) {
     }
   } else if (state.auth.provider === 'google' || state.auth.provider === 'email') {
     state.auth = { loggedIn: false, provider: 'guest', email: '' };
+    state.user = { ...DEFAULT_USER };
     save();
     renderTopBar();
     if (!profilePage.classList.contains('hidden')) renderProfile();
@@ -149,6 +254,7 @@ async function initSupabaseAuth() {
   supabaseClient.auth.onAuthStateChange((_event, session) => {
     applySupabaseSession(session);
   });
+  fetchSharedReports();
 }
 
 function getStatusInfo(r) {
@@ -167,7 +273,7 @@ function computeTrustScore(userId) {
   const flags = userReports.reduce((acc, r) => acc + (r.flags || 0), 0);
   const resolvedBonus = userReports.filter(r => r.resolved).length * 5;
   const authBonus = (userId === state.user.id && state.auth.loggedIn) ? 5 : 0;
-  return Math.max(0, Math.min(100, 70 + authBonus + userReports.length * 4 + likes * 2 + resolvedBonus - dislikes * 3 - flags * 8));
+  return Math.max(0, Math.min(100, 70 + authBonus + userReports.length * 4 + likes * 2 + resolvedBonus - dislikes * 3 - flags * 1));
 }
 
 function isVerifiedReporter(userId) {
@@ -190,7 +296,7 @@ function setupVideoAutoplay() {
   videos.forEach(v => videoObserver.observe(v));
 }
 
-function ensureCreator(uid, fallbackCity = 'Patna', fallbackState = 'Bihar') {
+function ensureCreator(uid, fallbackCity = 'City', fallbackState = 'State') {
   if (!state.creators[uid]) {
     state.creators[uid] = { id: uid, name: uid, city: fallbackCity, state: fallbackState, followers: 0, following: 0, flags: 0 };
   }
@@ -208,16 +314,19 @@ function renderNotifBadge() {
 
 function renderTopBar() {
   const btn = document.getElementById('openProfile');
-  btn.innerHTML = state.user.avatar ? `<img src="${state.user.avatar}" alt="avatar" />` : (state.user.name[0] || 'U').toUpperCase();
-  tabCity.textContent = (state.user.city || 'PATNA').toUpperCase();
+  btn.innerHTML = state.user.avatar
+    ? `<img src="${state.user.avatar}" alt="avatar" />`
+    : (state.user.name && state.user.name !== 'New User' ? state.user.name[0].toUpperCase() : getSilhouetteAvatarSvg());
+  tabCity.textContent = (state.user.city || 'CITY').toUpperCase();
   renderNotifBadge();
 }
 
 function renderFeed() {
   renderTopBar();
-  let items = state.reports;
-  if (state.tab === 'city') items = items.filter(r => r.city.toLowerCase() === state.user.city.toLowerCase());
-  if (state.tab === 'resolved') items = items.filter(r => !!r.resolved);
+  const ordered = [...state.reports].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  let items = ordered;
+  if (state.tab === 'city') items = ordered.filter(r => r.city.toLowerCase() === (state.user.city || '').toLowerCase());
+  if (state.tab === 'resolved') items = ordered.filter(r => !!r.resolved);
 
   if (!items.length) {
     feedEl.innerHTML = `<div class="reel" style="display:grid;place-items:center;padding:24px;text-align:center;">Is filter mein koi report nahi hai.</div>`;
@@ -232,20 +341,31 @@ function renderFeed() {
     const isFollowing = state.followingIds.includes(r.userId);
     const st = getStatusInfo(r);
     const reporterVerified = isVerifiedReporter(r.userId);
+
+    const displayHandle = isOwn ? state.user.id : r.userId;
+    const leftAvatar = isOwn && state.user.avatar
+      ? `<img src="${state.user.avatar}" alt="avatar" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />`
+      : displayHandle[0].toUpperCase();
+
+    const liveBadge = r.isLiveCapture
+      ? `<div class="live-capture-tag" style="position:absolute;top:14px;left:14px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,0.78);color:#fff;font-size:11px;font-weight:600;"><span style="width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;"></span>Live Capture</div>`
+      : '';
+
     const media = r.mediaType === 'video'
       ? `<video src="${r.mediaUrl}" loop muted playsinline></video>`
       : `<img src="${r.mediaUrl}" alt="report" />`;
 
     return `
       <section class="reel">
+        ${liveBadge}
         ${media}
         <div class="status-chip ${st.cls}">${st.label}</div>
         <div class="overlay">
           <div class="user-row">
-            <div class="creator-trigger" onclick="openUserProfile('${r.userId}', '${r.city}', '${r.state}')">
-              <div class="dot">${r.userId[0].toUpperCase()}</div>
+            <div class="creator-trigger" onclick="openUserProfile('${displayHandle}', '${r.city}', '${r.state}')">
+              <div class="dot">${leftAvatar}</div>
               <div>
-                <div class="uid">${r.userId} ${reporterVerified ? '<span class="badge-earned">Verified</span>' : ''}</div>
+                <div class="uid">${displayHandle} ${reporterVerified ? '<span class="badge-earned">Verified</span>' : ''}</div>
                 <div class="loc">${r.area} • ${r.city}, ${r.state}</div>
               </div>
             </div>
@@ -273,15 +393,15 @@ function renderProfile() {
   const score = computeTrustScore(u.id);
   const verified = isVerifiedReporter(u.id);
 
-  document.getElementById('pHandle').textContent = u.id;
-  document.getElementById('pName').textContent = u.name;
+  document.getElementById('pHandle').textContent = u.id || 'new_user';
+  document.getElementById('pName').textContent = u.name || 'New User';
   document.getElementById('pNote').textContent = u.note || 'Ask friends anything...';
   document.getElementById('pBio').textContent = u.bio || '';
   document.getElementById('pPosts').textContent = uploads.length;
   document.getElementById('pFollowers').textContent = u.followers;
   document.getElementById('pFollowing').textContent = state.followingIds.length;
-  document.getElementById('pillAge').textContent = `Age: ${u.age}`;
-  document.getElementById('pillLoc').textContent = `${u.city}, ${u.state}`;
+  document.getElementById('pillAge').textContent = `Age: ${u.age || '00'}`;
+  document.getElementById('pillLoc').textContent = `${u.city || 'City'}, ${u.state || 'State'}`;
   const vPill = document.getElementById('pillVerified');
   vPill.textContent = verified ? 'Verified Reporter' : 'Unverified';
   vPill.classList.toggle('verified', verified);
@@ -291,7 +411,7 @@ function renderProfile() {
   document.getElementById('trustDesc').textContent = verified ? 'Earned Verified Reporter (85+ trust, 0 flags)' : 'Need 2+ reports, 0 flags & 85+ trust for Verified';
 
   const av = document.getElementById('pAvatar');
-  av.innerHTML = u.avatar ? `<img src="${u.avatar}" alt="avatar" />` : (u.name[0] || 'R').toUpperCase();
+  av.innerHTML = u.avatar ? `<img src="${u.avatar}" alt="avatar" />` : getSilhouetteAvatarSvg();
 
   const gridItems = state.pMode === 'uploads' ? uploads : savedList;
   document.getElementById('pGrid').innerHTML = gridItems.length
@@ -329,12 +449,14 @@ document.getElementById('modalLogoutBtn').onclick = async () => {
     await supabaseClient.auth.signOut().catch(() => {});
   }
   state.auth = { loggedIn: false, provider: 'guest', email: '' };
+  state.user = { ...DEFAULT_USER };
   state.pendingAuthAction = null;
   state.openProfileAfterAuth = false;
   save();
   editModal.classList.add('hidden');
   profilePage.classList.add('hidden');
   renderTopBar();
+  renderFeed();
   authPage.classList.remove('hidden');
 };
 
@@ -359,6 +481,23 @@ document.getElementById('googleLoginBtn').onclick = async () => {
   });
   if (error) alert(error.message);
 };
+
+document.getElementById('forgotPassBtn')?.addEventListener('click', async () => {
+  const emailEl = document.getElementById('authEmail');
+  const email = (emailEl?.value || '').trim().toLowerCase();
+  if (!email) {
+    emailEl?.focus();
+    return alert('Pehle apna Gmail / Email daalo, phir Forgot Password dabao.');
+  }
+  if (!supabaseClient) {
+    return alert('Supabase auth configured nahi hai.');
+  }
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+    redirectTo: getAuthRedirectUrl()
+  });
+  if (error) return alert(`Reset link bhejne mein error: ${error.message}`);
+  alert(`Password reset link ${email} ke Gmail par bhej diya gaya hai.`);
+});
 
 async function submitEmailAuth(mode) {
   const emailEl = document.getElementById('authEmail');
@@ -467,11 +606,11 @@ function renderCreatorProfile(uid) {
 
   document.getElementById('cHandle').textContent = c.id;
   document.getElementById('cName').textContent = c.name;
-  document.getElementById('cAvatar').textContent = c.id[0].toUpperCase();
+  document.getElementById('cAvatar').innerHTML = c.id ? c.id[0].toUpperCase() : getSilhouetteAvatarSvg();
   document.getElementById('cPosts').textContent = posts.length;
   document.getElementById('cFollowers').textContent = c.followers;
   document.getElementById('cFollowing').textContent = c.following;
-  document.getElementById('cLoc').textContent = `${c.city}, ${c.state}`;
+  document.getElementById('cLoc').textContent = `${c.city || 'City'}, ${c.state || 'State'}`;
   const cVer = document.getElementById('cVerified');
   cVer.textContent = verified ? 'Verified Reporter' : 'Unverified';
   cVer.classList.toggle('verified', verified);
@@ -488,7 +627,7 @@ function renderCreatorProfile(uid) {
     : '<div style="grid-column:span 3;text-align:center;color:#94a3b8;padding:24px;">Koi report nahi hai</div>';
 }
 
-window.openUserProfile = (uid, city = 'Patna', stateName = 'Bihar') => {
+window.openUserProfile = (uid, city = 'City', stateName = 'State') => {
   if (uid === state.user.id) {
     requireAuth(() => { renderProfile(); profilePage.classList.remove('hidden'); }, true);
     return;
@@ -517,39 +656,45 @@ window.toggleFollow = (uid) => {
 };
 
 window.flagFalseInfo = (reportId) => {
-  const r = state.reports.find(x => x.id === reportId);
-  if (!r) return;
-  if (state.flaggedReports.includes(reportId)) return alert('Is report par false info flag pehle hi lag chuka hai.');
-  const reason = prompt('False info ka reason likho (optional):', 'Unverified / misleading report') || 'False info reported';
-  state.flaggedReports.push(reportId);
-  r.flags = (r.flags || 0) + 1;
-  const c = ensureCreator(r.userId, r.city, r.state);
-  c.flags = (c.flags || 0) + 1;
-  state.notifications.unshift({
-    id: 'n' + Date.now(), reportId, userId: r.userId, area: `${r.area}, ${r.city}`,
-    reason, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), read: false
+  requireAuth(() => {
+    const r = state.reports.find(x => x.id === reportId);
+    if (!r) return;
+    if (r.userId === state.user.id) return alert('Apni khud ki report par flag nahi laga sakte.');
+    if (state.flaggedReports.includes(reportId)) return alert('Is report par false info flag pehle hi lag chuka hai.');
+    const reason = prompt('False info ka reason likho (optional):', 'Unverified / misleading report') || 'False info reported';
+    state.flaggedReports.push(reportId);
+    r.flags = (r.flags || 0) + 1;
+    const c = ensureCreator(r.userId, r.city, r.state);
+    c.flags = (c.flags || 0) + 1;
+    state.notifications.unshift({
+      id: 'n' + Date.now(), reportId, userId: r.userId, area: `${r.area}, ${r.city}`,
+      reason, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), read: false
+    });
+    save(); renderFeed(); renderProfile();
+    if (state.activeCreatorId === r.userId) renderCreatorProfile(r.userId);
+    alert('False info flag lag gaya (-1 trust point).');
   });
-  save(); renderFeed(); renderProfile();
-  if (state.activeCreatorId === r.userId) renderCreatorProfile(r.userId);
-  alert('False info alert notification bar mein add ho gaya.');
 };
 
 function detectAreaOnly() {
   state.locationLocked = false;
   dupWarning.classList.add('hidden');
   areaInput.value = 'Detecting area...';
-  cityInput.value = state.user.city || 'Patna';
-  stateInput.value = state.user.state || 'Bihar';
+  cityInput.value = state.user.city || 'City';
+  stateInput.value = state.user.state || 'State';
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(async pos => {
     try {
       const { latitude, longitude } = pos.coords;
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&zoom=16&addressdetails=1&format=json`);
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&zoom=16&addressdetails=1&format=json&accept-language=en`,
+        { headers: { 'Accept-Language': 'en' } }
+      );
       const d = await res.json();
       const a = d.address || {};
       areaInput.value = a.suburb || a.neighbourhood || a.quarter || a.residential || a.town || a.village || 'Local Area';
-      cityInput.value = a.city || a.county || a.state_district || state.user.city || 'Patna';
-      stateInput.value = a.state || state.user.state || 'Bihar';
+      cityInput.value = a.city || a.county || a.state_district || state.user.city || 'City';
+      stateInput.value = a.state || state.user.state || 'State';
       state.locationLocked = true;
       checkDuplicateNearby();
     } catch { areaInput.value = 'Area verification failed'; }
@@ -557,14 +702,27 @@ function detectAreaOnly() {
 }
 
 function stopCamera() {
+  if (state.recTimer) { clearInterval(state.recTimer); state.recTimer = null; }
+  state.recSeconds = 0;
+  const recStatus = document.getElementById('camRecStatus');
+  if (recStatus) { recStatus.textContent = ''; recStatus.classList.add('hidden'); }
+  if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+    try { state.mediaRecorder.stop(); } catch {}
+  }
+  state.mediaRecorder = null;
   if (state.camStream) { state.camStream.getTracks().forEach(t => t.stop()); state.camStream = null; }
   liveCamBox.classList.add('hidden');
 }
 
-function setPreview(url, type, label) {
-  state.mediaUrl = url; state.mediaType = type; fileStatus.textContent = label;
+function setPreview(url, type, label, isLive = false) {
+  state.mediaUrl = url;
+  state.mediaType = type;
+  state.mediaIsLive = !!isLive;
+  fileStatus.textContent = label;
   mediaPreviewBox.classList.remove('hidden');
-  mediaPreviewBox.innerHTML = type === 'video' ? `<video src="${url}" controls muted playsinline></video>` : `<img src="${url}" alt="preview" />`;
+  mediaPreviewBox.innerHTML = type === 'video'
+    ? `<video src="${url}" controls muted playsinline></video>`
+    : `<img src="${url}" alt="preview" />`;
 }
 
 window.castVote = (id, type) => {
@@ -637,6 +795,8 @@ tabSavedGrid.onclick = () => { state.pMode = 'saved'; tabSavedGrid.classList.add
 const openEditModal = () => {
   const u = state.user;
   eHandle.value = u.id; eName.value = u.name; eAge.value = u.age; eCity.value = u.city; eState.value = u.state; eNote.value = u.note || ''; eBio.value = u.bio || '';
+  const hint = document.getElementById('eHandleHint');
+  if (hint) { hint.textContent = 'No spaces allowed (a-z, 0-9, _ , .)'; hint.style.color = '#94a3b8'; }
   const logoutBtn = document.getElementById('modalLogoutBtn');
   if (logoutBtn) logoutBtn.textContent = state.auth.loggedIn ? 'Logout' : 'Gmail Login';
   editModal.classList.remove('hidden');
@@ -644,17 +804,58 @@ const openEditModal = () => {
 document.getElementById('openEditProfile').onclick = openEditModal;
 document.getElementById('openEditFromTop').onclick = openEditModal;
 document.getElementById('closeEdit').onclick = () => editModal.classList.add('hidden');
-document.getElementById('editForm').onsubmit = e => {
+
+document.getElementById('editForm').onsubmit = async e => {
   e.preventDefault();
-  state.user = { ...state.user, id: eHandle.value.trim(), name: eName.value.trim(), age: Number(eAge.value), city: eCity.value.trim(), state: eState.value.trim(), note: eNote.value.trim(), bio: eBio.value.trim() };
-  save(); editModal.classList.add('hidden'); renderProfile(); renderFeed();
+  const handle = eHandle.value.trim();
+  const hint = document.getElementById('eHandleHint');
+  if (!isValidUsername(handle)) {
+    if (hint) { hint.textContent = 'Space ya special symbol allowed nahi hai (3-24 chars: a-z, 0-9, _, .).'; hint.style.color = '#fca5a5'; }
+    return;
+  }
+
+  const localTaken = Object.keys(state.creators).some(k => k !== state.user.id && k.toLowerCase() === handle.toLowerCase());
+  if (localTaken && handle !== state.user.id) {
+    if (hint) { hint.textContent = 'Ye username pehle se use ho raha hai.'; hint.style.color = '#fca5a5'; }
+    return;
+  }
+
+  if (supabaseClient && handle !== state.user.id) {
+    try {
+      const { data: existing } = await supabaseClient.from('profiles').select('id').ilike('username', handle).limit(1);
+      if (existing && existing.length) {
+        if (hint) { hint.textContent = 'Ye username pehle se registered hai.'; hint.style.color = '#fca5a5'; }
+        return;
+      }
+    } catch {}
+  }
+
+  const oldId = state.user.id;
+  state.user = {
+    ...state.user,
+    id: handle,
+    name: eName.value.trim(),
+    age: String(eAge.value).trim() || '00',
+    city: eCity.value.trim() || 'City',
+    state: eState.value.trim() || 'State',
+    note: eNote.value.trim(),
+    bio: eBio.value.trim()
+  };
+  if (oldId !== handle) {
+    state.reports.forEach(r => { if (r.userId === oldId) r.userId = handle; });
+  }
+  save();
+  syncProfileToSupabase(state.user);
+  editModal.classList.add('hidden');
+  renderProfile();
+  renderFeed();
 };
 
 document.getElementById('quickAvatarBtn').onclick = () => document.getElementById('avatarFileInput').click();
 document.getElementById('avatarFileInput').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const reader = new FileReader();
-  reader.onload = ev => { state.user.avatar = ev.target.result; save(); renderProfile(); renderFeed(); };
+  reader.onload = ev => { state.user.avatar = ev.target.result; save(); syncProfileToSupabase(state.user); renderProfile(); renderFeed(); };
   reader.readAsDataURL(f);
 };
 
@@ -663,7 +864,7 @@ document.getElementById('fileInput').onchange = e => {
   stopCamera();
   const type = f.type.startsWith('video') ? 'video' : 'image';
   const reader = new FileReader();
-  reader.onload = ev => setPreview(ev.target.result, type, f.name);
+  reader.onload = ev => setPreview(ev.target.result, type, f.name, false);
   reader.readAsDataURL(f);
 };
 
@@ -671,32 +872,121 @@ document.getElementById('liveCaptureBtn').onclick = async () => {
   if (!navigator.mediaDevices?.getUserMedia) return alert('Live camera supported nahi hai.');
   try {
     stopCamera();
-    state.camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    state.camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: true });
     liveVideo.srcObject = state.camStream;
     liveCamBox.classList.remove('hidden');
-  } catch { alert('Camera permission allow karein (HTTPS / localhost par kaam karta hai).'); }
+  } catch {
+    try {
+      state.camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      liveVideo.srcObject = state.camStream;
+      liveCamBox.classList.remove('hidden');
+    } catch {
+      alert('Camera permission allow karein (HTTPS / localhost par kaam karta hai).');
+    }
+  }
 };
 
 document.getElementById('snapPhotoBtn').onclick = () => {
   const canvas = document.createElement('canvas');
   canvas.width = liveVideo.videoWidth || 720; canvas.height = liveVideo.videoHeight || 1280;
   canvas.getContext('2d').drawImage(liveVideo, 0, 0, canvas.width, canvas.height);
-  stopCamera(); setPreview(canvas.toDataURL('image/jpeg', 0.85), 'image', 'Live captured photo');
+  stopCamera(); setPreview(canvas.toDataURL('image/jpeg', 0.85), 'image', 'Live captured photo', true);
 };
+
+document.getElementById('recordVideoBtn')?.addEventListener('click', () => {
+  const recBtn = document.getElementById('recordVideoBtn');
+  const recStatus = document.getElementById('camRecStatus');
+  if (!state.camStream || typeof MediaRecorder === 'undefined') {
+    return alert('Video recording is browser mein supported nahi hai.');
+  }
+  if (state.mediaRecorder && state.mediaRecorder.state === 'recording') {
+    state.mediaRecorder.stop();
+    return;
+  }
+  state.recordedChunks = [];
+  state.recSeconds = 0;
+  try {
+    const recorder = new MediaRecorder(state.camStream);
+    state.mediaRecorder = recorder;
+    recorder.ondataavailable = ev => { if (ev.data && ev.data.size > 0) state.recordedChunks.push(ev.data); };
+    recorder.onstop = () => {
+      if (state.recTimer) { clearInterval(state.recTimer); state.recTimer = null; }
+      if (recBtn) recBtn.textContent = 'Video (30s)';
+      if (recStatus) recStatus.classList.add('hidden');
+      const blob = new Blob(state.recordedChunks, { type: recorder.mimeType || 'video/webm' });
+      if (!blob.size) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        stopCamera();
+        setPreview(ev.target.result, 'video', 'Live captured video', true);
+      };
+      reader.readAsDataURL(blob);
+    };
+    recorder.start();
+    if (recBtn) recBtn.textContent = 'Stop Video';
+    if (recStatus) {
+      recStatus.textContent = 'Recording... 0s / 30s';
+      recStatus.classList.remove('hidden');
+    }
+    state.recTimer = setInterval(() => {
+      state.recSeconds += 1;
+      if (recStatus) recStatus.textContent = `Recording... ${state.recSeconds}s / 30s`;
+      if (state.recSeconds >= 30 && recorder.state === 'recording') {
+        recorder.stop();
+      }
+    }, 1000);
+  } catch {
+    alert('Video recording start nahi ho saki.');
+  }
+});
+
 document.getElementById('stopCamBtn').onclick = stopCamera;
 
-document.getElementById('uploadForm').onsubmit = e => {
+document.getElementById('uploadForm').onsubmit = async e => {
   e.preventDefault();
   if (!state.locationLocked || !areaInput.value.trim() || !cityInput.value.trim()) return alert('Pehle GPS area detect hone do.');
   stopCamera();
-  state.reports.unshift({
-    id: 'r' + Date.now(), userId: state.user.id, area: areaInput.value.trim(), city: cityInput.value.trim(),
-    state: stateInput.value.trim(), cat: catInput.value, desc: descInput.value.trim(),
-    mediaUrl: state.mediaUrl, mediaType: state.mediaType, likes: 0, dislikes: 0, flags: 0, resolved: false, comments: []
-  });
-  save(); uploadPage.classList.add('hidden'); e.target.reset();
-  fileStatus.textContent = 'No file chosen'; mediaPreviewBox.classList.add('hidden');
-  renderFeed(); renderProfile();
+  const newReport = {
+    id: 'r' + Date.now(),
+    userId: state.user.id,
+    area: areaInput.value.trim(),
+    city: cityInput.value.trim(),
+    state: stateInput.value.trim(),
+    cat: catInput.value,
+    desc: descInput.value.trim(),
+    mediaUrl: state.mediaUrl,
+    mediaType: state.mediaType,
+    isLiveCapture: !!state.mediaIsLive,
+    createdAt: Date.now(),
+    likes: 0, dislikes: 0, flags: 0, resolved: false, comments: []
+  };
+  state.reports.unshift(newReport);
+  save();
+
+  if (supabaseClient && state.auth.loggedIn) {
+    try {
+      await supabaseClient.from('reports').insert({
+        user_handle: newReport.userId,
+        area: newReport.area,
+        city: newReport.city,
+        state: newReport.state,
+        category: newReport.cat,
+        description: newReport.desc,
+        media_url: newReport.mediaUrl,
+        media_type: newReport.mediaType,
+        is_live_capture: newReport.isLiveCapture,
+        resolved: false
+      });
+    } catch {}
+  }
+
+  uploadPage.classList.add('hidden');
+  e.target.reset();
+  state.mediaIsLive = false;
+  fileStatus.textContent = 'No file chosen';
+  mediaPreviewBox.classList.add('hidden');
+  renderFeed();
+  renderProfile();
 };
 
 window.openComments = id => {
