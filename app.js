@@ -4,6 +4,8 @@ window.AKHIRI_CONFIG = {
   siteUrl: 'https://ravikumarsingh8434723562-rgb.github.io/Akhiri-Pukar/'
 };
 
+const MEDIA_BUCKET = 'reports-media';
+
 const supabaseClient = (window.supabase && window.AKHIRI_CONFIG.supabaseUrl && window.AKHIRI_CONFIG.supabaseAnonKey)
   ? window.supabase.createClient(window.AKHIRI_CONFIG.supabaseUrl, window.AKHIRI_CONFIG.supabaseAnonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
@@ -46,7 +48,12 @@ function getSilhouetteAvatarSvg() {
   return `<svg viewBox="0 0 24 24" width="60%" height="60%" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>`;
 }
 
-const initialAuth = JSON.parse(localStorage.getItem('ap_auth_v6')) || { loggedIn: false, provider: 'guest', email: '' };
+const initialAuth = JSON.parse(localStorage.getItem('ap_auth_v6')) || {
+  loggedIn: false,
+  provider: 'guest',
+  email: '',
+  userId: ''
+};
 const initialUser = initialAuth.loggedIn && initialAuth.email
   ? loadUserProfile(initialAuth.email)
   : (JSON.parse(localStorage.getItem('ap_u_v6')) || { ...DEFAULT_USER });
@@ -79,11 +86,23 @@ const state = {
   flaggedReports: JSON.parse(localStorage.getItem('ap_fl_v6')) || [],
   notifications: JSON.parse(localStorage.getItem('ap_n_v6')) || [],
   reports: JSON.parse(localStorage.getItem('ap_r_v6')) || [{
-    id: 'r1', userId: 'USERS231', area: 'Main Road', city: 'City', state: 'State',
-    cat: 'Cleanliness', desc: 'Main road ke paas kachra jama hai.',
+    id: 'r1',
+    userId: 'USERS231',
+    ownerAuthId: '',
+    area: 'Main Road',
+    city: 'City',
+    state: 'State',
+    cat: 'Cleanliness',
+    desc: 'Main road ke paas kachra jama hai.',
     mediaUrl: 'https://images.unsplash.com/photo-1611284446314-60a58ac0deb9?w=720&q=80',
-    mediaType: 'image', isLiveCapture: false, createdAt: 1,
-    likes: 12, dislikes: 1, flags: 0, resolved: false,
+    mediaType: 'image',
+    isLiveCapture: false,
+    synced: true,
+    createdAt: 1,
+    likes: 12,
+    dislikes: 1,
+    flags: 0,
+    resolved: false,
     comments: [{ user: 'local_user', text: 'Sahi report hai.' }]
   }]
 };
@@ -135,6 +154,22 @@ function isValidUsername(handle) {
   return /^[a-zA-Z0-9_.]{3,24}$/.test(handle);
 }
 
+function inferMediaType(url, explicitType) {
+  if (explicitType === 'video' || explicitType === 'image') return explicitType;
+  const clean = (url || '').toLowerCase();
+  if (clean.startsWith('data:video/') || /\.(mp4|webm|mov|ogg|m4v)(\?|#|$)/.test(clean)) {
+    return 'video';
+  }
+  return 'image';
+}
+
+function isOwnReport(r) {
+  if (state.auth?.userId && r.ownerAuthId) {
+    return r.ownerAuthId === state.auth.userId;
+  }
+  return r.userId === state.user.id;
+}
+
 function requireAuth(onAuthorized, openProfileAfter = false) {
   if (state.auth && state.auth.loggedIn) {
     return onAuthorized();
@@ -147,10 +182,9 @@ function requireAuth(onAuthorized, openProfileAfter = false) {
 async function syncProfileToSupabase(profile) {
   if (!supabaseClient || !state.auth.loggedIn) return;
   try {
-    const { data: sess } = await supabaseClient.auth.getSession();
-    const uid = sess?.session?.user?.id;
+    const uid = state.auth.userId || (await supabaseClient.auth.getSession())?.data?.session?.user?.id;
     if (!uid) return;
-    await supabaseClient.from('profiles').upsert({
+    const { error } = await supabaseClient.from('profiles').upsert({
       id: uid,
       email: state.auth.email || '',
       username: profile.id,
@@ -162,7 +196,43 @@ async function syncProfileToSupabase(profile) {
       bio: profile.bio || '',
       avatar: profile.avatar || ''
     }, { onConflict: 'id' });
-  } catch {}
+    if (error) console.warn('Profile sync warning:', error.message);
+  } catch (err) {
+    console.warn('Profile sync error:', err);
+  }
+}
+
+async function uploadMediaIfNeeded(dataUrl, mediaType, ownerKey) {
+  if (!dataUrl || !dataUrl.startsWith('data:')) return dataUrl;
+  if (!supabaseClient) return dataUrl;
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const isVideo = mediaType === 'video' || blob.type.startsWith('video/');
+    const ext = isVideo
+      ? (blob.type.includes('mp4') ? 'mp4' : 'webm')
+      : (blob.type.includes('png') ? 'png' : 'jpg');
+    const safeOwner = (ownerKey || 'anon').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filePath = `${safeOwner}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+
+    const { error: upErr } = await supabaseClient.storage
+      .from(MEDIA_BUCKET)
+      .upload(filePath, blob, {
+        contentType: blob.type || (isVideo ? 'video/webm' : 'image/jpeg'),
+        upsert: false
+      });
+
+    if (upErr) {
+      console.warn('Storage upload failed, using fallback:', upErr.message);
+      return dataUrl;
+    }
+
+    const { data } = supabaseClient.storage.from(MEDIA_BUCKET).getPublicUrl(filePath);
+    return data?.publicUrl || dataUrl;
+  } catch (err) {
+    console.warn('Media upload exception:', err);
+    return dataUrl;
+  }
 }
 
 async function fetchSharedReports() {
@@ -173,41 +243,67 @@ async function fetchSharedReports() {
       .select('*')
       .order('created_at', { ascending: false })
       .limit(100);
-    if (error || !Array.isArray(data) || !data.length) return;
-    const mapped = data.map(row => ({
-      id: String(row.id),
-      userId: row.user_handle || row.user_id || 'new_user',
-      area: row.area || 'Local Area',
-      city: row.city || 'City',
-      state: row.state || 'State',
-      cat: row.category || 'Other',
-      desc: row.description || '',
-      mediaUrl: row.media_url || state.mediaUrl,
-      mediaType: row.media_type === 'video' ? 'video' : 'image',
-      isLiveCapture: !!row.is_live_capture,
-      createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
-      likes: Number(row.likes || 0),
-      dislikes: Number(row.dislikes || 0),
-      flags: Number(row.flags || 0),
-      resolved: !!row.resolved,
-      comments: Array.isArray(row.comments) ? row.comments : []
-    }));
-    const localOnly = state.reports.filter(r => !mapped.some(m => m.id === r.id) && String(r.id).startsWith('r') && Number(String(r.id).slice(1)) > 1e12);
-    state.reports = [...localOnly, ...mapped].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (error || !Array.isArray(data)) return;
+
+    const mapped = data.map(row => {
+      const mediaUrl = row.media_url || state.mediaUrl;
+      return {
+        id: String(row.id),
+        userId: row.user_handle || row.user_id || 'new_user',
+        ownerAuthId: row.user_id || '',
+        area: row.area || 'Local Area',
+        city: row.city || 'City',
+        state: row.state || 'State',
+        cat: row.category || 'Other',
+        desc: row.description || '',
+        mediaUrl,
+        mediaType: inferMediaType(mediaUrl, row.media_type),
+        isLiveCapture: !!row.is_live_capture,
+        synced: true,
+        createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+        likes: Number(row.likes || 0),
+        dislikes: Number(row.dislikes || 0),
+        flags: Number(row.flags || 0),
+        resolved: !!row.resolved,
+        comments: Array.isArray(row.comments) ? row.comments : []
+      };
+    });
+
+    const mappedIds = new Set(mapped.map(m => m.id));
+    const pendingLocal = state.reports.filter(r => !r.synced && !mappedIds.has(r.id));
+    state.reports = [...pendingLocal, ...mapped].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    mapped.forEach(r => {
+      if (!state.creators[r.userId]) {
+        state.creators[r.userId] = {
+          id: r.userId,
+          name: r.userId,
+          city: r.city,
+          state: r.state,
+          followers: 0,
+          following: 0,
+          flags: 0
+        };
+      }
+    });
+
     save();
     renderFeed();
-  } catch {}
+  } catch (err) {
+    console.warn('Fetch reports error:', err);
+  }
 }
 
-function completeLoginSuccess(email, provider = 'email') {
+function completeLoginSuccess(email, provider = 'email', userId = '') {
   const normalizedEmail = (email || '').trim().toLowerCase();
-  state.auth = { loggedIn: true, provider, email: normalizedEmail };
+  state.auth = { loggedIn: true, provider, email: normalizedEmail, userId: userId || state.auth.userId || '' };
   state.user = loadUserProfile(normalizedEmail);
   save();
   authPage.classList.add('hidden');
   renderTopBar();
   renderFeed();
   syncProfileToSupabase(state.user);
+  fetchSharedReports();
 
   const shouldOpenProfile = state.openProfileAfterAuth;
   const pending = state.pendingAuthAction;
@@ -227,19 +323,20 @@ function applySupabaseSession(session) {
   if (session?.user) {
     const email = (session.user.email || '').trim().toLowerCase();
     const provider = session.user.app_metadata?.provider || 'email';
+    const userId = session.user.id || '';
     const wasLoggedIn = state.auth.loggedIn;
-    state.auth = { loggedIn: true, provider, email };
+    state.auth = { loggedIn: true, provider, email, userId };
     state.user = loadUserProfile(email);
     save();
     renderTopBar();
     syncProfileToSupabase(state.user);
     if (!wasLoggedIn && !authPage.classList.contains('hidden')) {
-      completeLoginSuccess(email, provider);
+      completeLoginSuccess(email, provider, userId);
     } else if (!profilePage.classList.contains('hidden')) {
       renderProfile();
     }
   } else if (state.auth.provider === 'google' || state.auth.provider === 'email') {
-    state.auth = { loggedIn: false, provider: 'guest', email: '' };
+    state.auth = { loggedIn: false, provider: 'guest', email: '', userId: '' };
     state.user = { ...DEFAULT_USER };
     save();
     renderTopBar();
@@ -254,7 +351,7 @@ async function initSupabaseAuth() {
   supabaseClient.auth.onAuthStateChange((_event, session) => {
     applySupabaseSession(session);
   });
-  fetchSharedReports();
+  await fetchSharedReports();
 }
 
 function getStatusInfo(r) {
@@ -285,14 +382,22 @@ function isVerifiedReporter(userId) {
 function setupVideoAutoplay() {
   if (videoObserver) videoObserver.disconnect();
   const videos = feedEl.querySelectorAll('video');
-  if (!videos.length || !('IntersectionObserver' in window)) return;
+  if (!videos.length) return;
+  if (!('IntersectionObserver' in window)) {
+    videos.forEach(v => { v.muted = true; v.play().catch(() => {}); });
+    return;
+  }
   videoObserver = new IntersectionObserver(entries => {
     entries.forEach(entry => {
       const v = entry.target;
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.65) v.play().catch(() => {});
-      else v.pause();
+      v.muted = true;
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+        v.play().catch(() => {});
+      } else {
+        v.pause();
+      }
     });
-  }, { threshold: [0.65] });
+  }, { threshold: [0.5] });
   videos.forEach(v => videoObserver.observe(v));
 }
 
@@ -337,7 +442,7 @@ function renderFeed() {
     const v = state.votes[r.id];
     const isSaved = state.saved.includes(r.id);
     const isFlagged = state.flaggedReports.includes(r.id);
-    const isOwn = r.userId === state.user.id;
+    const isOwn = isOwnReport(r);
     const isFollowing = state.followingIds.includes(r.userId);
     const st = getStatusInfo(r);
     const reporterVerified = isVerifiedReporter(r.userId);
@@ -351,9 +456,10 @@ function renderFeed() {
       ? `<div class="live-capture-tag" style="position:absolute;top:14px;left:14px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,0.78);color:#fff;font-size:11px;font-weight:600;"><span style="width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;"></span>Live Capture</div>`
       : '';
 
-    const media = r.mediaType === 'video'
-      ? `<video src="${r.mediaUrl}" loop muted playsinline></video>`
-      : `<img src="${r.mediaUrl}" alt="report" />`;
+    const mediaKind = inferMediaType(r.mediaUrl, r.mediaType);
+    const media = mediaKind === 'video'
+      ? `<video src="${r.mediaUrl}" preload="metadata" loop muted playsinline controlslist="nodownload"></video>`
+      : `<img src="${r.mediaUrl}" alt="report" loading="lazy" />`;
 
     return `
       <section class="reel">
@@ -388,7 +494,7 @@ function renderFeed() {
 
 function renderProfile() {
   const u = state.user;
-  const uploads = state.reports.filter(r => r.userId === u.id);
+  const uploads = state.reports.filter(r => isOwnReport(r));
   const savedList = state.reports.filter(r => state.saved.includes(r.id));
   const score = computeTrustScore(u.id);
   const verified = isVerifiedReporter(u.id);
@@ -415,8 +521,8 @@ function renderProfile() {
 
   const gridItems = state.pMode === 'uploads' ? uploads : savedList;
   document.getElementById('pGrid').innerHTML = gridItems.length
-    ? gridItems.map(r => r.mediaType === 'video'
-        ? `<video src="${r.mediaUrl}" muted onclick="openPostModal('${r.id}')"></video>`
+    ? gridItems.map(r => inferMediaType(r.mediaUrl, r.mediaType) === 'video'
+        ? `<video src="${r.mediaUrl}" preload="metadata" muted onclick="openPostModal('${r.id}')"></video>`
         : `<img src="${r.mediaUrl}" alt="post" onclick="openPostModal('${r.id}')" />`).join('')
     : `<div style="grid-column:span 3;text-align:center;color:#94a3b8;padding:24px;">${state.pMode === 'uploads' ? 'Koi upload nahi hai' : 'Koi saved item nahi hai'}</div>`;
   renderNotifBadge();
@@ -448,7 +554,7 @@ document.getElementById('modalLogoutBtn').onclick = async () => {
   if (supabaseClient && state.auth.provider !== 'guest') {
     await supabaseClient.auth.signOut().catch(() => {});
   }
-  state.auth = { loggedIn: false, provider: 'guest', email: '' };
+  state.auth = { loggedIn: false, provider: 'guest', email: '', userId: '' };
   state.user = { ...DEFAULT_USER };
   state.pendingAuthAction = null;
   state.openProfileAfterAuth = false;
@@ -522,7 +628,8 @@ async function submitEmailAuth(mode) {
     if (data.session?.user) {
       completeLoginSuccess(
         data.session.user.email || email,
-        data.session.user.app_metadata?.provider || 'email'
+        data.session.user.app_metadata?.provider || 'email',
+        data.session.user.id || ''
       );
     } else {
       authPage.classList.add('hidden');
@@ -539,7 +646,8 @@ async function submitEmailAuth(mode) {
   if (data.session?.user) {
     completeLoginSuccess(
       data.session.user.email || email,
-      data.session.user.app_metadata?.provider || 'email'
+      data.session.user.app_metadata?.provider || 'email',
+      data.session.user.id || ''
     );
   }
 }
@@ -558,13 +666,13 @@ window.openPostModal = id => {
   if (!r) return;
   state.activePostId = id;
   document.getElementById('postModalTitle').textContent = `${r.cat} • ${getStatusInfo(r).label}`;
-  document.getElementById('postModalMedia').innerHTML = r.mediaType === 'video'
+  document.getElementById('postModalMedia').innerHTML = inferMediaType(r.mediaUrl, r.mediaType) === 'video'
     ? `<video src="${r.mediaUrl}" controls playsinline></video>`
     : `<img src="${r.mediaUrl}" alt="report" />`;
   document.getElementById('postModalMeta').textContent = `@${r.userId} • ${r.area}, ${r.city}`;
   document.getElementById('postModalDesc').textContent = r.desc;
 
-  const isOwn = r.userId === state.user.id;
+  const isOwn = isOwnReport(r);
   const resBtn = document.getElementById('toggleResolveBtn');
   const delBtn = document.getElementById('deletePostBtn');
   resBtn.classList.toggle('hidden', !isOwn);
@@ -575,12 +683,12 @@ window.openPostModal = id => {
 document.getElementById('closePostModal').onclick = () => postModal.classList.add('hidden');
 document.getElementById('toggleResolveBtn').onclick = () => {
   const r = state.reports.find(x => x.id === state.activePostId);
-  if (!r || r.userId !== state.user.id) return;
+  if (!r || !isOwnReport(r)) return;
   r.resolved = !r.resolved;
   save(); renderFeed(); renderProfile(); openPostModal(r.id);
 };
 document.getElementById('deletePostBtn').onclick = () => {
-  state.reports = state.reports.filter(x => !(x.id === state.activePostId && x.userId === state.user.id));
+  state.reports = state.reports.filter(x => !(x.id === state.activePostId && isOwnReport(x)));
   state.saved = state.saved.filter(x => x !== state.activePostId);
   save(); postModal.classList.add('hidden'); renderFeed(); renderProfile();
 };
@@ -623,7 +731,9 @@ function renderCreatorProfile(uid) {
   fBtn.classList.toggle('active', isFollowing);
 
   document.getElementById('cGrid').innerHTML = posts.length
-    ? posts.map(r => r.mediaType === 'video' ? `<video src="${r.mediaUrl}" muted onclick="openPostModal('${r.id}')"></video>` : `<img src="${r.mediaUrl}" alt="post" onclick="openPostModal('${r.id}')" />`).join('')
+    ? posts.map(r => inferMediaType(r.mediaUrl, r.mediaType) === 'video'
+        ? `<video src="${r.mediaUrl}" preload="metadata" muted onclick="openPostModal('${r.id}')"></video>`
+        : `<img src="${r.mediaUrl}" alt="post" onclick="openPostModal('${r.id}')" />`).join('')
     : '<div style="grid-column:span 3;text-align:center;color:#94a3b8;padding:24px;">Koi report nahi hai</div>';
 }
 
@@ -659,7 +769,7 @@ window.flagFalseInfo = (reportId) => {
   requireAuth(() => {
     const r = state.reports.find(x => x.id === reportId);
     if (!r) return;
-    if (r.userId === state.user.id) return alert('Apni khud ki report par flag nahi laga sakte.');
+    if (isOwnReport(r)) return alert('Apni khud ki report par flag nahi laga sakte.');
     if (state.flaggedReports.includes(reportId)) return alert('Is report par false info flag pehle hi lag chuka hai.');
     const reason = prompt('False info ka reason likho (optional):', 'Unverified / misleading report') || 'False info reported';
     state.flaggedReports.push(reportId);
@@ -814,23 +924,34 @@ document.getElementById('editForm').onsubmit = async e => {
     return;
   }
 
-  const localTaken = Object.keys(state.creators).some(k => k !== state.user.id && k.toLowerCase() === handle.toLowerCase());
-  if (localTaken && handle !== state.user.id) {
-    if (hint) { hint.textContent = 'Ye username pehle se use ho raha hai.'; hint.style.color = '#fca5a5'; }
-    return;
-  }
+  const normalized = handle.toLowerCase();
+  const oldId = state.user.id;
+  const takenInCreators = Object.keys(state.creators).some(
+    k => k.toLowerCase() === normalized && k.toLowerCase() !== oldId.toLowerCase()
+  );
+  const takenInReports = state.reports.some(
+    r => (r.userId || '').toLowerCase() === normalized && !isOwnReport(r)
+  );
 
-  if (supabaseClient && handle !== state.user.id) {
+  let takenInDb = false;
+  if (supabaseClient && normalized !== oldId.toLowerCase()) {
     try {
-      const { data: existing } = await supabaseClient.from('profiles').select('id').ilike('username', handle).limit(1);
-      if (existing && existing.length) {
-        if (hint) { hint.textContent = 'Ye username pehle se registered hai.'; hint.style.color = '#fca5a5'; }
-        return;
+      const { data: existing, error: dbErr } = await supabaseClient
+        .from('profiles')
+        .select('id, username')
+        .ilike('username', handle)
+        .limit(5);
+      if (!dbErr && Array.isArray(existing) && existing.length) {
+        takenInDb = existing.some(row => row.id !== state.auth.userId);
       }
     } catch {}
   }
 
-  const oldId = state.user.id;
+  if (takenInCreators || takenInReports || takenInDb) {
+    if (hint) { hint.textContent = 'Ye username pehle se taken hai, koi aur try karo.'; hint.style.color = '#fca5a5'; }
+    return;
+  }
+
   state.user = {
     ...state.user,
     id: handle,
@@ -842,10 +963,10 @@ document.getElementById('editForm').onsubmit = async e => {
     bio: eBio.value.trim()
   };
   if (oldId !== handle) {
-    state.reports.forEach(r => { if (r.userId === oldId) r.userId = handle; });
+    state.reports.forEach(r => { if (isOwnReport(r)) r.userId = handle; });
   }
   save();
-  syncProfileToSupabase(state.user);
+  await syncProfileToSupabase(state.user);
   editModal.classList.add('hidden');
   renderProfile();
   renderFeed();
@@ -946,17 +1067,24 @@ document.getElementById('uploadForm').onsubmit = async e => {
   e.preventDefault();
   if (!state.locationLocked || !areaInput.value.trim() || !cityInput.value.trim()) return alert('Pehle GPS area detect hone do.');
   stopCamera();
+
+  const submitBtn = e.target.querySelector('button[type="submit"]');
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Uploading...'; }
+
+  const uploadedUrl = await uploadMediaIfNeeded(state.mediaUrl, state.mediaType, state.auth.userId || state.user.id);
   const newReport = {
     id: 'r' + Date.now(),
     userId: state.user.id,
+    ownerAuthId: state.auth.userId || '',
     area: areaInput.value.trim(),
     city: cityInput.value.trim(),
     state: stateInput.value.trim(),
     cat: catInput.value,
     desc: descInput.value.trim(),
-    mediaUrl: state.mediaUrl,
-    mediaType: state.mediaType,
+    mediaUrl: uploadedUrl,
+    mediaType: inferMediaType(uploadedUrl, state.mediaType),
     isLiveCapture: !!state.mediaIsLive,
+    synced: false,
     createdAt: Date.now(),
     likes: 0, dislikes: 0, flags: 0, resolved: false, comments: []
   };
@@ -965,7 +1093,8 @@ document.getElementById('uploadForm').onsubmit = async e => {
 
   if (supabaseClient && state.auth.loggedIn) {
     try {
-      await supabaseClient.from('reports').insert({
+      const { data, error } = await supabaseClient.from('reports').insert({
+        user_id: state.auth.userId || null,
         user_handle: newReport.userId,
         area: newReport.area,
         city: newReport.city,
@@ -976,10 +1105,19 @@ document.getElementById('uploadForm').onsubmit = async e => {
         media_type: newReport.mediaType,
         is_live_capture: newReport.isLiveCapture,
         resolved: false
-      });
-    } catch {}
+      }).select().single();
+
+      if (!error && data?.id) {
+        newReport.id = String(data.id);
+        newReport.synced = true;
+        save();
+      }
+    } catch (err) {
+      console.warn('Report insert error:', err);
+    }
   }
 
+  if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Report'; }
   uploadPage.classList.add('hidden');
   e.target.reset();
   state.mediaIsLive = false;
