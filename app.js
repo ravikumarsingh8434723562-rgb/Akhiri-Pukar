@@ -96,6 +96,10 @@ function formatTimeAgo(input, fallbackText) {
   return diffYear + (diffYear === 1 ? ' yr ago' : ' yrs ago');
 }
 
+function getTrashIconSvg() {
+  return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+}
+
 function getProfileStorageKey(emailOrId) {
   const key = (emailOrId || 'guest').toString().trim().toLowerCase();
   return 'ap_profile_' + encodeURIComponent(key);
@@ -257,6 +261,16 @@ function inferMediaType(url, explicitType) {
 function isOwnReport(r) {
   if (state.auth && state.auth.userId && r.ownerAuthId) return r.ownerAuthId === state.auth.userId;
   return r.userId === state.user.id;
+}
+
+function isOwnComment(c) {
+  if (!c) return false;
+  if (state.auth && state.auth.loggedIn && state.auth.userId && c.userId) {
+    return String(c.userId) === String(state.auth.userId);
+  }
+  const myHandle = String(state.user.id || '').trim().toLowerCase();
+  const commentUser = String(c.user || '').trim().toLowerCase();
+  return !!myHandle && myHandle !== 'new_user' && commentUser === myHandle;
 }
 
 function requireAuth(onAuthorized, openProfileAfter) {
@@ -845,12 +859,65 @@ function renderCommentsList(id) {
   const r = state.reports.find(x => String(x.id) === String(id));
   const list = getPostComments(id, r ? r.comments : []);
   document.getElementById('commentList').innerHTML = list.length
-    ? list.map(c => {
+    ? list.map((c, idx) => {
         const ago = formatTimeAgo(c.createdAt, c.time || 'Just now');
-        return '<div class="comment"><strong>' + escapeHtml(c.user) + ':</strong> ' + escapeHtml(c.text) + '<div class="comment-meta" style="font-size:11px;color:#94a3b8;margin-top:2px;">' + escapeHtml(ago) + '</div></div>';
+        const own = isOwnComment(c);
+        const argCid = safeJsArg(c.id || '');
+        const delBtn = own
+          ? '<button type="button" class="comment-del-btn" title="Delete comment" aria-label="Delete comment" onclick="deleteComment(decodeURIComponent(\'' + argCid + '\'), ' + idx + ')">' + getTrashIconSvg() + '</button>'
+          : '';
+        return (
+          '<div class="comment">' +
+            '<div class="comment-body">' +
+              '<strong>' + escapeHtml(c.user) + ':</strong> ' + escapeHtml(c.text) +
+              '<div class="comment-meta">' + escapeHtml(ago) + '</div>' +
+            '</div>' +
+            delBtn +
+          '</div>'
+        );
       }).join('')
-    : '<div class="comment">Pehla opinion likho.</div>';
+    : '<div class="comment"><div class="comment-body">Pehla opinion likho.</div></div>';
 }
+
+window.deleteComment = async function (commentId, commentIndex) {
+  commentId = decodeJsArg(commentId);
+  const activeId = String(state.activeCommentId || '');
+  const r = state.reports.find(x => String(x.id) === activeId);
+  if (!r) return;
+
+  const key = String(r.id);
+  const cloudList = state.social.commentsByPost[key];
+  const localList = Array.isArray(r.comments) ? r.comments : [];
+  const targetList = Array.isArray(cloudList) ? cloudList : localList;
+  const target = (commentId ? targetList.find(item => String(item.id) === commentId) : null) || targetList[commentIndex];
+  if (!target || !isOwnComment(target)) return;
+
+  if (!confirm('Kya aap apna yeh comment delete karna chahte hain?')) return;
+
+  if (Array.isArray(state.social.commentsByPost[key])) {
+    state.social.commentsByPost[key] = state.social.commentsByPost[key].filter(item => {
+      if (commentId && item.id) return String(item.id) !== commentId;
+      return item !== target;
+    });
+  }
+  if (Array.isArray(r.comments)) {
+    r.comments = r.comments.filter(item => {
+      if (commentId && item.id) return String(item.id) !== commentId;
+      return item !== target;
+    });
+  }
+
+  save();
+  renderCommentsList(r.id);
+  renderFeed();
+  if (state.activePostId === r.id && !postModal.classList.contains('hidden')) renderPostModalActions(r.id);
+
+  if (supabaseClient && state.auth.loggedIn && state.auth.userId && target.id) {
+    try {
+      await supabaseClient.from('post_comments').delete().eq('id', target.id).eq('user_id', state.auth.userId);
+    } catch {}
+  }
+};
 
 window.openComments = function (id) {
   id = decodeJsArg(id);
@@ -876,7 +943,14 @@ document.getElementById('commentForm').onsubmit = async e => {
   if (!Array.isArray(r.comments)) r.comments = [];
   const author = state.user.id || state.auth.email || 'user';
   const nowTs = Date.now();
-  const entry = { user: author, text, createdAt: nowTs, time: formatTimeAgo(nowTs) };
+  const entry = {
+    id: 'c_' + nowTs + '_' + Math.random().toString(36).slice(2, 6),
+    userId: state.auth.userId || '',
+    user: author,
+    text,
+    createdAt: nowTs,
+    time: formatTimeAgo(nowTs)
+  };
   r.comments.push(entry);
 
   const key = String(r.id);
@@ -891,15 +965,17 @@ document.getElementById('commentForm').onsubmit = async e => {
 
   if (supabaseClient && state.auth.loggedIn && state.auth.userId) {
     try {
-      const { error } = await supabaseClient.from('post_comments').insert({
+      const { data, error } = await supabaseClient.from('post_comments').insert({
         post_id: key,
         user_id: state.auth.userId,
         author_username: author,
         body: text
-      });
+      }).select('id').maybeSingle();
       if (error) {
         console.warn('Comment sync failed:', error.message);
       } else {
+        if (data?.id) entry.id = data.id;
+        save();
         await sendSocialNotification(
           resolveTargetAuthId(r.userId, r),
           'comment',
@@ -1286,6 +1362,7 @@ async function hydrateSocialFromSupabase() {
         const createdTs = row.created_at ? Date.parse(row.created_at) : Date.now();
         commentsMap[key].push({
           id: row.id,
+          userId: row.user_id || '',
           user: row.author_username || 'user',
           text: row.body,
           createdAt: createdTs,
