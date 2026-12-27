@@ -254,3 +254,27 @@ input[readonly] { cursor: not-allowed; opacity: 0.96; border-color: rgba(148, 16
   background: rgba(239, 68, 68, 0.14); color: #fca5a5; font-weight: 700; cursor: pointer; font-size: 13px;
 }
 .comment { padding: 8px 0; border-bottom: 1px solid #263248; font-size: 13px; }
+
+/* Notification modal: buttons fixed, only list scrolls */
+#notifModal .modal-card,
+#notifModal .modal-content,
+#notifModal > div {
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+  overflow: hidden;
+}
+
+#notifList {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 55vh; /* lagbhag 7-8 notifications ek baar mein */
+  padding-right: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Mark all read / Refresh / Close wale buttons fix rahein */
+#markAllReadBtn,
+#closeNotif {
+  flex-shrink: 0;
+}
