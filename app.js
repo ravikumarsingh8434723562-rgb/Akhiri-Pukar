@@ -74,7 +74,7 @@ const initialUser = initialAuth.loggedIn && initialAuth.email
 const state = {
   tab: 'trend',
   pMode: 'uploads',
-  isMuted: true,
+  isMuted: false,
   activeCommentId: null,
   activeCreatorId: null,
   activePostId: null,
@@ -1623,6 +1623,21 @@ document.getElementById('commentForm').onsubmit = async e => {
 
 renderFeed();
 initSupabaseAuth();
+
+let audioUnlocked = false;
+const unlockFeedAudio = () => {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  state.isMuted = false;
+  feedEl.querySelectorAll('video').forEach(v => {
+    v.muted = false;
+    v.play().catch(() => {});
+  });
+  feedEl.querySelectorAll('.mute-toggle-btn').forEach(b => {
+    b.textContent = '🔊';
+  });
+};
+document.addEventListener('pointerdown', unlockFeedAudio, { once: true });
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
