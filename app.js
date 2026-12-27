@@ -74,7 +74,7 @@ const initialUser = initialAuth.loggedIn && initialAuth.email
 const state = {
   tab: 'trend',
   pMode: 'uploads',
-  isMuted: true,
+  isMuted: false,
   activeCommentId: null,
   activeCreatorId: null,
   activePostId: null,
@@ -188,6 +188,9 @@ function scheduleRealtimeSync(delay = 250) {
     }
     if (!notifModal.classList.contains('hidden')) {
       renderNotifs();
+    }
+    if (state.activePostId && !postModal.classList.contains('hidden')) {
+      renderPostModalActions(state.activePostId);
     }
   }, delay);
 }
@@ -705,6 +708,32 @@ window.toggleFeedMute = (btn) => {
   if (btn) btn.textContent = state.isMuted ? '🔇' : '🔊';
 };
 
+window.toggleReelPause = (reelEl, event) => {
+  if (!reelEl) return;
+  if (event && event.target.closest('.rail, .overlay, .mute-toggle-btn, .live-capture-tag, .status-chip, button, a')) {
+    return;
+  }
+  const video = reelEl.querySelector('video');
+  if (!video) return;
+
+  const indicator = reelEl.querySelector('.pause-indicator');
+  if (video.paused) {
+    video.play().catch(() => {});
+    if (indicator) {
+      indicator.textContent = '▶';
+      indicator.classList.add('show');
+      clearTimeout(indicator._t);
+      indicator._t = setTimeout(() => indicator.classList.remove('show'), 550);
+    }
+  } else {
+    video.pause();
+    if (indicator) {
+      indicator.textContent = '❚❚';
+      indicator.classList.add('show');
+    }
+  }
+};
+
 function setupVideoAutoplay() {
   if (videoObserver) videoObserver.disconnect();
   const videos = feedEl.querySelectorAll('video');
@@ -737,10 +766,16 @@ function ensureCreator(uid, fallbackCity = 'City', fallbackState = 'State') {
 function renderNotifBadge() {
   const unread = state.notifications.filter(n => !n.read).length;
   const badge = document.getElementById('notifBadge');
+  if (!badge) return;
   if (unread > 0) {
-    badge.textContent = unread > 9 ? '9+' : String(unread);
+    badge.textContent = unread > 99 ? '99+' : String(unread);
     badge.classList.remove('hidden');
-  } else badge.classList.add('hidden');
+    badge.hidden = false;
+  } else {
+    badge.textContent = '';
+    badge.classList.add('hidden');
+    badge.hidden = true;
+  }
 }
 
 function renderTopBar() {
@@ -793,11 +828,16 @@ function renderFeed() {
       ? `<video src="${escapeAttr(r.mediaUrl)}" preload="metadata" loop ${state.isMuted ? 'muted' : ''} playsinline controlslist="nodownload"></video>`
       : `<img src="${escapeAttr(r.mediaUrl)}" alt="report" loading="lazy" />`;
 
+    const pauseZone = mediaKind === 'video'
+      ? `<div class="video-pause-zone" onclick="toggleReelPause(this.closest('.reel'), event)" aria-label="Play or pause video"></div><div class="pause-indicator" aria-hidden="true">❚❚</div>`
+      : '';
+
     return `
       <section class="reel">
         ${liveBadge}
         ${muteBtn}
         ${media}
+        ${pauseZone}
         <div class="status-chip ${st.cls}">${escapeHtml(st.label)}</div>
         <div class="overlay">
           <div class="user-row">
@@ -1020,6 +1060,39 @@ window.downloadReportMedia = async (id) => {
   }
 };
 
+function getOrCreatePostModalActionBar() {
+  let bar = document.getElementById('postModalActions');
+  if (bar) return bar;
+  const descEl = document.getElementById('postModalDesc');
+  if (!descEl) return null;
+  bar = document.createElement('div');
+  bar.id = 'postModalActions';
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;';
+  descEl.insertAdjacentElement('afterend', bar);
+  return bar;
+}
+
+function renderPostModalActions(id) {
+  const r = state.reports.find(x => x.id === id);
+  const bar = getOrCreatePostModalActionBar();
+  if (!r || !bar) return;
+
+  const v = state.votes[r.id];
+  const isSaved = state.saved.includes(r.id);
+  const isFlagged = state.flaggedReports.includes(r.id);
+  const likesCount = getPostLikesCount(r);
+  const commentsCount = getPostComments(r.id, r.comments).length;
+
+  bar.innerHTML = `
+    <button type="button" class="rail-btn ${v === 'like' ? 'locked' : ''}" onclick="castVote('${escapeAttr(r.id)}','like')">👍 ${likesCount}</button>
+    <button type="button" class="rail-btn ${v === 'dislike' ? 'locked' : ''}" onclick="castVote('${escapeAttr(r.id)}','dislike')">👎 ${r.dislikes}</button>
+    <button type="button" class="rail-btn" onclick="openComments('${escapeAttr(r.id)}')">💬 ${commentsCount}</button>
+    <button type="button" class="rail-btn ${isFlagged ? 'flagged' : ''}" onclick="flagFalseInfo('${escapeAttr(r.id)}')">⚠ ${r.flags || 0}</button>
+    <button type="button" class="rail-btn" onclick="shareReport('${escapeAttr(r.id)}')">➤ Share</button>
+    <button type="button" class="rail-btn ${isSaved ? 'locked' : ''}" onclick="toggleSave('${escapeAttr(r.id)}')">🔖 ${isSaved ? 'Saved' : 'Save'}</button>
+  `;
+}
+
 window.openPostModal = id => {
   const r = state.reports.find(x => x.id === id);
   if (!r) return;
@@ -1030,6 +1103,7 @@ window.openPostModal = id => {
     : `<img src="${escapeAttr(r.mediaUrl)}" alt="report" />`;
   document.getElementById('postModalMeta').textContent = `@${r.userId} • ${r.area}, ${r.city}`;
   document.getElementById('postModalDesc').textContent = r.desc;
+  renderPostModalActions(id);
 
   const isOwn = isOwnReport(r);
   const resBtn = document.getElementById('toggleResolveBtn');
@@ -1193,6 +1267,7 @@ window.flagFalseInfo = (reportId) => {
     await sendSocialNotification(recipientId, 'comment', r.id, `Flag on ${r.area}: ${reason}`);
     save(); renderFeed(); renderProfile();
     if (state.activeCreatorId === r.userId) renderCreatorProfile(r.userId);
+    if (state.activePostId === reportId && !postModal.classList.contains('hidden')) renderPostModalActions(reportId);
     alert('False info flag lag gaya (-1 trust point).');
   });
 };
@@ -1271,12 +1346,14 @@ window.castVote = (id, type) => {
       r.dislikes++;
     }
     save(); renderFeed(); renderProfile();
+    if (state.activePostId === id && !postModal.classList.contains('hidden')) renderPostModalActions(id);
   });
 };
 window.toggleSave = (id) => {
   requireAuth(() => {
     state.saved = state.saved.includes(id) ? state.saved.filter(x => x !== id) : [...state.saved, id];
     save(); renderFeed(); renderProfile();
+    if (state.activePostId === id && !postModal.classList.contains('hidden')) renderPostModalActions(id);
   });
 };
 window.shareReport = async (id) => {
@@ -1619,10 +1696,26 @@ document.getElementById('commentForm').onsubmit = async e => {
   save();
   renderCommentsList(r.id);
   renderFeed();
+  if (state.activePostId === r.id && !postModal.classList.contains('hidden')) renderPostModalActions(r.id);
 };
 
 renderFeed();
 initSupabaseAuth();
+
+let audioUnlocked = false;
+const unlockFeedAudio = () => {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  state.isMuted = false;
+  feedEl.querySelectorAll('video').forEach(v => {
+    v.muted = false;
+    v.play().catch(() => {});
+  });
+  feedEl.querySelectorAll('.mute-toggle-btn').forEach(b => {
+    b.textContent = '🔊';
+  });
+};
+document.addEventListener('pointerdown', unlockFeedAudio, { once: true });
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
