@@ -274,6 +274,34 @@ input[readonly] { cursor: not-allowed; opacity: 0.96; border-color: rgba(148, 16
 }
 
 /* Mark all read / Refresh / Close wale buttons fix rahein */
+
+/* Alerts & Comments modals: header + footer fixed, only list scrolls */
+#notifModal .modal-card,
+#notifModal .modal-content,
+#notifModal > div,
+#commentModal .modal-card,
+#commentModal .modal-content,
+#commentModal > div {
+  display: flex;
+  flex-direction: column;
+  max-height: 82vh;
+  overflow: hidden;
+}
+
+#notifList,
+#commentList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+#commentForm,
+#markAllReadBtn,
+#closeNotif,
+#closeComment {
+  flex-shrink: 0;
+}
 #markAllReadBtn,
 #closeNotif {
   flex-shrink: 0;
