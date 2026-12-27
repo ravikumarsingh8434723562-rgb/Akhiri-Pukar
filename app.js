@@ -600,6 +600,9 @@ async function fetchSharedReports() {
     save();
     renderFeed();
     if (!profilePage.classList.contains('hidden')) renderProfile();
+    if (!creatorPage.classList.contains('hidden') && state.activeCreatorId) {
+      renderCreatorProfile(state.activeCreatorId);
+    }
     await hydrateSocialFromSupabase();
   } catch (err) {
     console.warn('Fetch reports error:', err);
@@ -1699,6 +1702,115 @@ document.getElementById('commentForm').onsubmit = async e => {
   if (state.activePostId === r.id && !postModal.classList.contains('hidden')) renderPostModalActions(r.id);
 };
 
+/* Context-aware Pull-to-Refresh + Refresh Buttons (stays on current view) */
+(() => {
+  function ensurePtrIndicator(container) {
+    if (!container) return null;
+    let el = container.querySelector('.ptr-indicator');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'ptr-indicator';
+      el.innerHTML = '<div class="ptr-spinner"></div>';
+      container.prepend(el);
+    }
+    return el;
+  }
+
+  async function refreshCurrentView(targetName, triggerBtn = null) {
+    if (triggerBtn) triggerBtn.classList.add('spinning');
+    try {
+      if (state.auth?.loggedIn && state.auth?.userId && typeof hydrateProfileFromSupabase === 'function') {
+        await hydrateProfileFromSupabase(state.auth.userId, state.auth.email);
+      }
+      if (typeof fetchSharedReports === 'function') {
+        await fetchSharedReports();
+      } else if (typeof hydrateSocialFromSupabase === 'function') {
+        await hydrateSocialFromSupabase();
+      }
+
+      if (targetName === 'profile' && typeof renderProfile === 'function') {
+        renderProfile();
+      } else if (targetName === 'creator' && state.activeCreatorId && typeof renderCreatorProfile === 'function') {
+        renderCreatorProfile(state.activeCreatorId);
+      } else if (typeof renderFeed === 'function') {
+        renderFeed();
+      }
+    } finally {
+      if (triggerBtn) triggerBtn.classList.remove('spinning');
+    }
+  }
+
+  function attachPullToRefresh(container, targetName) {
+    if (!container) return;
+    const indicator = ensurePtrIndicator(container);
+    let startY = 0;
+    let pulling = false;
+    let isRefreshing = false;
+
+    container.addEventListener('touchstart', (e) => {
+      if (isRefreshing) return;
+      if (container.scrollTop <= 0 && e.touches.length === 1) {
+        startY = e.touches[0].clientY;
+        pulling = true;
+      }
+    }, { passive: true });
+
+    container.addEventListener('touchmove', (e) => {
+      if (!pulling || isRefreshing) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 18 && container.scrollTop <= 0) {
+        const pullHeight = Math.min(72, dy * 0.45);
+        if (indicator) {
+          indicator.style.height = `${pullHeight}px`;
+          indicator.classList.add('active');
+        }
+      }
+    }, { passive: true });
+
+    const finishPull = async (e) => {
+      if (!pulling || isRefreshing) return;
+      pulling = false;
+      const endY = e.changedTouches?.[0]?.clientY ?? startY;
+      const dy = endY - startY;
+
+      if (dy >= 65 && container.scrollTop <= 0) {
+        isRefreshing = true;
+        if (indicator) {
+          indicator.style.height = '';
+          indicator.classList.add('refreshing');
+        }
+        try {
+          await refreshCurrentView(targetName);
+        } finally {
+          setTimeout(() => {
+            isRefreshing = false;
+            if (indicator) {
+              indicator.classList.remove('refreshing', 'active');
+              indicator.style.height = '0px';
+            }
+          }, 300);
+        }
+      } else if (indicator) {
+        indicator.classList.remove('active');
+        indicator.style.height = '0px';
+      }
+    };
+
+    container.addEventListener('touchend', finishPull, { passive: true });
+    container.addEventListener('touchcancel', finishPull, { passive: true });
+  }
+
+  attachPullToRefresh(feedEl, 'feed');
+  attachPullToRefresh(profilePage, 'profile');
+  attachPullToRefresh(creatorPage, 'creator');
+
+  const refreshProfileBtn = document.getElementById('refreshProfileBtn');
+  refreshProfileBtn?.addEventListener('click', () => refreshCurrentView('profile', refreshProfileBtn));
+
+  const refreshCreatorBtn = document.getElementById('refreshCreatorBtn');
+  refreshCreatorBtn?.addEventListener('click', () => refreshCurrentView('creator', refreshCreatorBtn));
+})();
+
 renderFeed();
 initSupabaseAuth();
 
@@ -1722,3 +1834,8 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
+```[cite: 3, 4]
+
+### Quick Push Checklist
+* `index.html` aur `app.js` dono ko ek saath GitHub par replace/push karo[cite: 3, 4].
+* Deploy ke baad `Ctrl + Shift + R` se hard refresh kar lena taaki `sw.js` purana cache na dikhaye[cite: 3, 4].
