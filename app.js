@@ -123,34 +123,13 @@ const state = {
   locationLocked: false,
   auth: initialAuth,
   user: { ...DEFAULT_USER, ...initialUser },
-  creators: safeJsonParse('ap_c_v6', {
-    USERS231: { id: 'USERS231', name: 'Civic Reporter 231', city: 'City', state: 'State', followers: 18, following: 6, flags: 0 }
-  }),
+  creators: safeJsonParse('ap_c_v6', {}),
   followingIds: safeJsonParse('ap_f_v6', []),
   votes: safeJsonParse('ap_v_v6', {}),
   saved: safeJsonParse('ap_s_v6', []),
   flaggedReports: safeJsonParse('ap_fl_v6', []),
   notifications: safeJsonParse('ap_n_v6', []),
-  reports: safeJsonParse('ap_r_v6', [{
-    id: 'r1',
-    userId: 'USERS231',
-    ownerAuthId: '',
-    area: 'Main Road',
-    city: 'City',
-    state: 'State',
-    cat: 'Cleanliness',
-    desc: 'Main road ke paas kachra jama hai.',
-    mediaUrl: FALLBACK_MEDIA,
-    mediaType: 'image',
-    isLiveCapture: false,
-    synced: true,
-    createdAt: 1,
-    likes: 12,
-    dislikes: 1,
-    flags: 0,
-    resolved: false,
-    comments: [{ user: 'local_user', text: 'Sahi report hai.' }]
-  }]),
+  reports: safeJsonParse('ap_r_v6', []),
   social: {
     followersByAuthId: {},
     followingAuthIds: [],
@@ -216,6 +195,29 @@ function getAuthRedirectUrl() {
 
 function isValidUsername(handle) {
   return /^[a-zA-Z0-9_.]{3,24}$/.test(handle);
+}
+
+function suggestUsername(baseHandle) {
+  const clean = String(baseHandle || 'user').toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 16) || 'user';
+  const rand = Math.floor(100 + Math.random() * 900);
+  return clean + '_' + rand;
+}
+
+async function isUsernameAvailable(handle, currentUserId) {
+  if (!supabaseClient) return true;
+  const clean = String(handle || '').trim().toLowerCase();
+  if (!clean) return false;
+  try {
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('id, username')
+      .ilike('username', clean)
+      .limit(5);
+    if (error || !Array.isArray(data)) return true;
+    return !data.some(row => row.id && row.id !== currentUserId);
+  } catch {
+    return true;
+  }
 }
 
 function inferMediaType(url, explicitType) {
@@ -958,7 +960,7 @@ async function syncProfileToSupabase(profile) {
   try {
     const uid = state.auth.userId || (await supabaseClient.auth.getSession())?.data?.session?.user?.id;
     if (!uid) return;
-    await supabaseClient.from('profiles').upsert({
+    const { error } = await supabaseClient.from('profiles').upsert({
       id: uid,
       email: state.auth.email || '',
       username: profile.id,
@@ -970,6 +972,43 @@ async function syncProfileToSupabase(profile) {
       bio: profile.bio || '',
       avatar: profile.avatar || ''
     }, { onConflict: 'id' });
+    if (error && (error.code === '23505' || /duplicate|unique/i.test(error.message || ''))) {
+      const suggestion = suggestUsername(profile.id);
+      alert('Yeh username pehle se kisi aur ka hai. Suggested username: ' + suggestion);
+      if (eHandle) { eHandle.value = suggestion; eHandle.focus(); }
+      editModal.classList.remove('hidden');
+    }
+  } catch {}
+}
+
+async function loadProfileFromSupabase(userId, email) {
+  if (!supabaseClient || !userId) return;
+  try {
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('id, email, username, name, age, city, state, note, bio, avatar')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error || !data) return;
+    const localCached = email ? loadUserProfile(email) : DEFAULT_USER;
+    const merged = {
+      ...DEFAULT_USER,
+      ...localCached,
+      id: data.username || localCached.id || DEFAULT_USER.id,
+      name: data.name || localCached.name || DEFAULT_USER.name,
+      age: data.age || localCached.age || DEFAULT_USER.age,
+      city: data.city || localCached.city || DEFAULT_USER.city,
+      state: data.state || localCached.state || DEFAULT_USER.state,
+      note: data.note ?? localCached.note ?? DEFAULT_USER.note,
+      bio: data.bio ?? localCached.bio ?? '',
+      avatar: data.avatar || localCached.avatar || ''
+    };
+    state.user = merged;
+    if (email) saveUserProfile(email, merged);
+    save();
+    renderTopBar();
+    renderFeed();
+    if (!profilePage.classList.contains('hidden')) renderProfile();
   } catch {}
 }
 
@@ -977,6 +1016,19 @@ document.getElementById('editForm').onsubmit = async e => {
   e.preventDefault();
   const handle = eHandle.value.trim();
   if (!isValidUsername(handle)) return alert('Invalid username (3-24 chars: a-z, 0-9, _, .)');
+
+  const available = await isUsernameAvailable(handle, state.auth.userId);
+  if (!available) {
+    const suggestion = suggestUsername(handle);
+    const pick = confirm('"' + handle + '" username pehle se liya gaya hai. Kya aap "' + suggestion + '" use karna chahte hain? (Cancel dabakar apni marzi ka unique username likhein)');
+    if (pick) {
+      eHandle.value = suggestion;
+    } else {
+      eHandle.focus();
+    }
+    return;
+  }
+
   const oldId = state.user.id;
   state.user = {
     ...state.user,
@@ -1232,6 +1284,7 @@ async function completeLoginSuccess(email, provider, userId) {
   state.auth = { loggedIn: true, provider: provider || 'email', email: normalizedEmail, userId: userId || '' };
   state.user = { ...DEFAULT_USER, ...loadUserProfile(normalizedEmail) };
   save(); authPage.classList.add('hidden'); renderTopBar(); renderFeed();
+  await loadProfileFromSupabase(userId, normalizedEmail);
   await fetchSharedReports();
   if (state.openProfileAfterAuth) { renderProfile(); profilePage.classList.remove('hidden'); }
   const pending = state.pendingAuthAction;
@@ -1246,6 +1299,7 @@ async function initSupabaseAuth() {
     state.auth = { loggedIn: true, provider: data.session.user.app_metadata?.provider || 'email', email: (data.session.user.email || '').toLowerCase(), userId: data.session.user.id || '' };
     state.user = { ...DEFAULT_USER, ...loadUserProfile(state.auth.email) };
     save();
+    await loadProfileFromSupabase(state.auth.userId, state.auth.email);
   }
   await fetchSharedReports();
 }
@@ -1266,6 +1320,7 @@ async function initSupabaseAuth() {
   async function refreshCurrentView(targetName, triggerBtn) {
     if (triggerBtn) triggerBtn.classList.add('spinning');
     try {
+      if (state.auth.loggedIn && state.auth.userId) await loadProfileFromSupabase(state.auth.userId, state.auth.email);
       await fetchSharedReports();
       if (targetName === 'profile') renderProfile();
       else if (targetName === 'creator' && state.activeCreatorId) renderCreatorProfile(state.activeCreatorId);
