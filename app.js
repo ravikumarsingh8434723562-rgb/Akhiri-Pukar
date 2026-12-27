@@ -708,6 +708,32 @@ window.toggleFeedMute = (btn) => {
   if (btn) btn.textContent = state.isMuted ? '🔇' : '🔊';
 };
 
+window.toggleReelPause = (reelEl, event) => {
+  if (!reelEl) return;
+  if (event && event.target.closest('.rail, .overlay, .mute-toggle-btn, .live-capture-tag, .status-chip, button, a')) {
+    return;
+  }
+  const video = reelEl.querySelector('video');
+  if (!video) return;
+
+  const indicator = reelEl.querySelector('.pause-indicator');
+  if (video.paused) {
+    video.play().catch(() => {});
+    if (indicator) {
+      indicator.textContent = '▶';
+      indicator.classList.add('show');
+      clearTimeout(indicator._t);
+      indicator._t = setTimeout(() => indicator.classList.remove('show'), 550);
+    }
+  } else {
+    video.pause();
+    if (indicator) {
+      indicator.textContent = '❚❚';
+      indicator.classList.add('show');
+    }
+  }
+};
+
 function setupVideoAutoplay() {
   if (videoObserver) videoObserver.disconnect();
   const videos = feedEl.querySelectorAll('video');
@@ -740,10 +766,16 @@ function ensureCreator(uid, fallbackCity = 'City', fallbackState = 'State') {
 function renderNotifBadge() {
   const unread = state.notifications.filter(n => !n.read).length;
   const badge = document.getElementById('notifBadge');
+  if (!badge) return;
   if (unread > 0) {
-    badge.textContent = unread > 9 ? '9+' : String(unread);
+    badge.textContent = unread > 99 ? '99+' : String(unread);
     badge.classList.remove('hidden');
-  } else badge.classList.add('hidden');
+    badge.hidden = false;
+  } else {
+    badge.textContent = '';
+    badge.classList.add('hidden');
+    badge.hidden = true;
+  }
 }
 
 function renderTopBar() {
@@ -796,11 +828,16 @@ function renderFeed() {
       ? `<video src="${escapeAttr(r.mediaUrl)}" preload="metadata" loop ${state.isMuted ? 'muted' : ''} playsinline controlslist="nodownload"></video>`
       : `<img src="${escapeAttr(r.mediaUrl)}" alt="report" loading="lazy" />`;
 
+    const pauseZone = mediaKind === 'video'
+      ? `<div class="video-pause-zone" onclick="toggleReelPause(this.closest('.reel'), event)" aria-label="Play or pause video"></div><div class="pause-indicator" aria-hidden="true">❚❚</div>`
+      : '';
+
     return `
       <section class="reel">
         ${liveBadge}
         ${muteBtn}
         ${media}
+        ${pauseZone}
         <div class="status-chip ${st.cls}">${escapeHtml(st.label)}</div>
         <div class="overlay">
           <div class="user-row">
