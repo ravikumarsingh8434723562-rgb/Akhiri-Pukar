@@ -64,10 +64,7 @@
     }
     .avatar-btn img { width: 100%; height: 100%; object-fit: cover; }
 
-    /* Bell button must allow badge outside its circle without clipping */
-    .notif-btn {
-      overflow: visible;
-    }
+    .notif-btn { overflow: visible; }
 
     .badge-count {
       position: absolute;
@@ -128,7 +125,6 @@
       display: block;
     }
 
-    /* Center-safe click zone to pause/play video without blocking top/right controls */
     .video-pause-zone {
       position: absolute;
       top: 16%;
@@ -270,25 +266,43 @@
     .profile-wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .profile-top { display: flex; align-items: center; gap: 16px; }
     .avatar-lg {
-      width: 82px; height: 82px;
+      width: 84px; height: 84px;
       border-radius: 50%;
       background: var(--panel-2);
       border: 1px solid var(--border);
       display: grid; place-items: center;
       position: relative;
-      overflow: hidden;
+      overflow: visible;
       flex-shrink: 0;
     }
-    .avatar-lg img { width: 100%; height: 100%; object-fit: cover; }
-    .quick-avatar {
-      position: absolute; right: 0; bottom: 0;
-      width: 26px; height: 26px;
+    .avatar-lg-inner {
+      width: 100%;
+      height: 100%;
       border-radius: 50%;
-      border: 0;
-      background: var(--accent);
-      color: var(--bg);
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    .avatar-lg-inner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .quick-avatar {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 3px solid var(--bg);
+      background: #ffffff;
+      color: #070b14;
       font-weight: 800;
+      font-size: 20px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       cursor: pointer;
+      padding: 0;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
     }
     .stats { display: flex; gap: 20px; text-align: center; }
     .stats strong { display: block; font-size: 17px; }
@@ -478,8 +492,8 @@
 
       <div class="profile-top">
         <div class="avatar-lg">
-          <div id="pAvatar" style="width:100%;height:100%;display:grid;place-items:center;"></div>
-          <button id="quickAvatarBtn" type="button" class="quick-avatar" title="Change Avatar">+</button>
+          <div id="pAvatar" class="avatar-lg-inner"></div>
+          <button id="quickAvatarBtn" type="button" class="quick-avatar" aria-label="Change Avatar" title="Change Avatar">+</button>
           <input id="avatarFileInput" type="file" accept="image/*" class="hidden" />
         </div>
         <div class="stats">
@@ -534,7 +548,9 @@
         </div>
       </div>
       <div class="profile-top">
-        <div id="cAvatar" class="avatar-lg"></div>
+        <div class="avatar-lg">
+          <div id="cAvatar" class="avatar-lg-inner"></div>
+        </div>
         <div class="stats">
           <div><strong id="cPosts">0</strong><span>posts</span></div>
           <div><strong id="cFollowers">0</strong><span>followers</span></div>
@@ -639,8 +655,3 @@
   <script src="./app.js"></script>
 </body>
 </html>
-```[cite: 4]
-
-### Quick Check (GitHub Pages push ke baad)
-* Hard refresh (`Ctrl + Shift + R`) karna taaki `sw.js` purana cache na dikhaye[cite: 3, 4].
-* Agar `unread > 0` ho toh bell ke corner par `9` / `99+` bina kate dikhega, aur video ke beech click karne par pause/play hoga[cite: 3, 4].
