@@ -64,16 +64,28 @@
     }
     .avatar-btn img { width: 100%; height: 100%; object-fit: cover; }
 
+    /* Bell button must allow badge outside its circle without clipping */
+    .notif-btn {
+      overflow: visible;
+    }
+
     .badge-count {
       position: absolute;
-      top: -4px; right: -4px;
-      min-width: 18px; height: 18px;
-      padding: 0 4px;
+      top: -6px; right: -6px;
+      min-width: 20px; height: 20px;
+      padding: 0 5px;
       border-radius: 999px;
       background: var(--danger);
       color: #fff;
       font-size: 11px;
-      display: grid; place-items: center;
+      font-weight: 700;
+      line-height: 1;
+      border: 2px solid var(--bg);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 5;
     }
 
     .tabs {
@@ -114,6 +126,38 @@
       width: 100%; height: 100%;
       object-fit: cover;
       display: block;
+    }
+
+    /* Center-safe click zone to pause/play video without blocking top/right controls */
+    .video-pause-zone {
+      position: absolute;
+      top: 16%;
+      bottom: 16%;
+      left: 6%;
+      right: 20%;
+      z-index: 3;
+      cursor: pointer;
+      background: transparent;
+    }
+
+    .pause-indicator {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.92);
+      z-index: 4;
+      padding: 12px 16px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      font-size: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+    .pause-indicator.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
     }
 
     .status-chip {
@@ -335,9 +379,9 @@
       <button id="tabResolved" class="tab-btn">RESOLVED</button>
     </nav>
     <div style="display:flex;gap:8px;">
-      <button id="openNotifBtn" class="icon-btn" title="Alerts">
+      <button id="openNotifBtn" class="icon-btn notif-btn" title="Alerts">
         🔔
-        <span id="notifBadge" class="badge-count hidden">0</span>
+        <span id="notifBadge" class="badge-count hidden" hidden>0</span>
       </button>
       <button id="openProfile" class="avatar-btn" title="Profile"></button>
     </div>
@@ -595,3 +639,8 @@
   <script src="./app.js"></script>
 </body>
 </html>
+```[cite: 4]
+
+### Quick Check (GitHub Pages push ke baad)
+* Hard refresh (`Ctrl + Shift + R`) karna taaki `sw.js` purana cache na dikhaye[cite: 3, 4].
+* Agar `unread > 0` ho toh bell ke corner par `9` / `99+` bina kate dikhega, aur video ke beech click karne par pause/play hoga[cite: 3, 4].
