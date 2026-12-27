@@ -284,13 +284,20 @@ function getPostLikesCount(r) {
   return Number(r.likes || 0);
 }
 
-function getSharedCredits(handle) {
+function getReportCountForHandle(handle) {
   const userPosts = state.reports.filter(r => r.userId === handle);
-  const likes = userPosts.reduce((acc, r) => acc + getPostLikesCount(r), 0);
-  const comments = userPosts.reduce((acc, r) => acc + getPostComments(r.id, r.comments).length, 0);
-  const flags = userPosts.reduce((acc, r) => acc + (r.flags || 0), 0);
-  const followers = getFollowerCountForHandle(handle);
-  return Math.max(0, userPosts.length * 10 + likes * 2 + comments * 3 + followers * 5 - flags * 4);
+  const postFlags = userPosts.reduce((acc, r) => acc + Number(r.flags || 0), 0);
+  const creatorFlags = Number(state.creators[handle]?.flags || 0);
+  return Math.max(postFlags, creatorFlags);
+}
+
+function getSharedCredits(handle) {
+  const authId = (handle === state.user.id && state.auth.userId)
+    ? state.auth.userId
+    : resolveTargetAuthId(handle, state.reports.find(r => r.userId === handle));
+  const followers = getFollowerCountForHandle(handle, authId);
+  const reportCount = getReportCountForHandle(handle);
+  return Math.max(0, 56 + followers * 3 - reportCount * 5);
 }
 
 function getStatusInfo(r) {
@@ -304,18 +311,13 @@ function getStatusInfo(r) {
 }
 
 function computeTrustScore(userId) {
-  const userReports = state.reports.filter(r => r.userId === userId);
-  const likes = userReports.reduce((acc, r) => acc + getPostLikesCount(r), 0);
-  const dislikes = userReports.reduce((acc, r) => acc + (r.dislikes || 0), 0);
-  const flags = userReports.reduce((acc, r) => acc + (r.flags || 0), 0);
-  const resolvedBonus = userReports.filter(r => r.resolved).length * 5;
-  const authBonus = (userId === state.user.id && state.auth.loggedIn) ? 5 : 0;
-  return Math.max(0, Math.min(100, 70 + authBonus + userReports.length * 4 + likes * 2 + resolvedBonus - dislikes * 3 - flags));
+  const pts = getSharedCredits(userId);
+  return Math.max(0, Math.min(100, pts));
 }
 
 function isVerifiedReporter(userId) {
   const posts = state.reports.filter(r => r.userId === userId);
-  const flags = posts.reduce((acc, r) => acc + (r.flags || 0), 0);
+  const flags = getReportCountForHandle(userId);
   return posts.length >= 2 && flags === 0 && computeTrustScore(userId) >= 85;
 }
 
@@ -470,7 +472,7 @@ function renderFeed() {
             '<div class="creator-trigger" onclick="openUserProfile(decodeURIComponent(\'' + argHandle + '\'), decodeURIComponent(\'' + argCity + '\'), decodeURIComponent(\'' + argState + '\'))">' +
               '<div class="dot">' + leftAvatar + '</div>' +
               '<div>' +
-                '<div class="uid">' + escapeHtml(displayHandle) + (reporterVerified ? ' <span class="badge-earned">Verified</span>' : '') + ' <span class="badge-earned">' + credits + ' Cr</span></div>' +
+                '<div class="uid">' + escapeHtml(displayHandle) + (reporterVerified ? ' <span class="badge-earned">Verified</span>' : '') + ' <span class="badge-earned">' + credits + ' TP</span></div>' +
                 '<div class="loc">' + escapeHtml(r.area) + ' • ' + escapeHtml(r.city) + ', ' + escapeHtml(r.state) + '</div>' +
               '</div>' +
             '</div>' +
@@ -517,11 +519,9 @@ function renderProfile() {
   vPill.textContent = verified ? 'Verified Reporter' : 'Unverified';
   vPill.classList.toggle('verified', verified);
   document.getElementById('pillAuth').textContent = state.auth.loggedIn ? ('Gmail: ' + state.auth.email) : 'Guest';
-  document.getElementById('trustScore').textContent = score + ' / 100 • ' + credits + ' Cr';
+  document.getElementById('trustScore').textContent = credits + ' TP';
   document.getElementById('trustFill').style.width = score + '%';
-  document.getElementById('trustDesc').textContent = verified
-    ? 'Earned Verified Reporter (85+ trust, 0 flags)'
-    : 'Need 2+ reports, 0 flags & 85+ trust for Verified';
+  document.getElementById('trustDesc').textContent = 'Follow +3 TP • Report -5 TP (shared via Supabase)';
 
   const av = document.getElementById('pAvatar');
   const avSrc = safeUrl(u.avatar);
@@ -549,6 +549,7 @@ function renderCreatorProfile(uid) {
   const verified = isVerifiedReporter(uid);
   const followersCount = getFollowerCountForHandle(uid, targetAuthId);
   const credits = getSharedCredits(uid);
+  const reportsCount = getReportCountForHandle(uid);
 
   document.getElementById('cHandle').textContent = c.id;
   document.getElementById('cName').textContent = c.name;
@@ -560,9 +561,9 @@ function renderCreatorProfile(uid) {
   const cVer = document.getElementById('cVerified');
   cVer.textContent = verified ? 'Verified Reporter' : 'Unverified';
   cVer.classList.toggle('verified', verified);
-  document.getElementById('cTrustScore').textContent = score + ' / 100 • ' + credits + ' Cr';
+  document.getElementById('cTrustScore').textContent = credits + ' TP';
   document.getElementById('cTrustFill').style.width = score + '%';
-  document.getElementById('cFlagsInfo').textContent = 'False info flags: ' + (c.flags || 0);
+  document.getElementById('cFlagsInfo').textContent = 'Reports: ' + reportsCount;
 
   const fBtn = document.getElementById('creatorFollowBtn');
   fBtn.textContent = isFollowing ? 'Following' : 'Follow';
@@ -692,9 +693,14 @@ window.flagFalseInfo = function (reportId) {
   requireAuth(async () => {
     const r = state.reports.find(x => String(x.id) === String(reportId));
     if (!r) return;
-    if (isOwnReport(r)) return alert('Apni khud ki report par flag nahi laga sakte.');
-    if (state.flaggedReports.includes(reportId)) return alert('Is report par false info flag pehle hi lag chuka hai.');
-    const reason = prompt('False info ka reason likho (optional):', 'Unverified / misleading report') || 'False info reported';
+    if (isOwnReport(r)) return alert('Apni khud ki report par report nahi laga sakte.');
+    if (state.flaggedReports.includes(reportId)) return alert('Is report par report pehle hi submit ho chuki hai.');
+
+    const rawReason = prompt('Report ka chhota sa description likho (mandatory, min 5 characters):', '');
+    if (rawReason === null) return alert('Report cancel kar di gayi. Description zaroori hai.');
+    const reason = rawReason.trim();
+    if (reason.length < 5) return alert('Kripya kam se kam 5 characters ka description likho.');
+
     state.flaggedReports.push(reportId);
     r.flags = (r.flags || 0) + 1;
     const c = ensureCreator(r.userId, r.city, r.state);
@@ -708,11 +714,14 @@ window.flagFalseInfo = function (reportId) {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       read: false
     });
-    await sendSocialNotification(resolveTargetAuthId(r.userId, r), 'comment', r.id, 'Flag on ' + r.area + ': ' + reason);
+    if (supabaseClient && r.synced) {
+      await supabaseClient.from('reports').update({ flags: r.flags }).eq('id', r.id).catch(() => {});
+    }
+    await sendSocialNotification(resolveTargetAuthId(r.userId, r), 'comment', r.id, 'Report on ' + r.area + ': ' + reason);
     save(); renderFeed(); renderProfile();
     if (state.activeCreatorId === r.userId) renderCreatorProfile(r.userId);
     if (state.activePostId === reportId && !postModal.classList.contains('hidden')) renderPostModalActions(reportId);
-    alert('False info flag lag gaya.');
+    alert('Report submit ho gayi.');
   });
 };
 
