@@ -717,7 +717,9 @@ window.flagFalseInfo = function (reportId) {
       read: false
     });
     if (supabaseClient && r.synced) {
-      await supabaseClient.from('reports').update({ flags: r.flags }).eq('id', r.id).catch(() => {});
+      try {
+        await supabaseClient.from('reports').update({ flags: r.flags }).eq('id', r.id);
+      } catch {}
     }
     await sendSocialNotification(resolveTargetAuthId(r.userId, r), 'comment', r.id, 'Report on ' + r.area + ': ' + reason);
     save(); renderFeed(); renderProfile();
@@ -830,29 +832,53 @@ window.openComments = function (id) {
   });
 };
 document.getElementById('closeComment').onclick = () => commentModal.classList.add('hidden');
+
 document.getElementById('commentForm').onsubmit = async e => {
   e.preventDefault();
-  const r = state.reports.find(x => String(x.id) === String(state.activeCommentId));
-  if (!r) return;
+  const activeId = String(state.activeCommentId || '');
+  const r = state.reports.find(x => String(x.id) === activeId);
+  if (!r) return alert('Post nahi mili, modal band karke dobara try karo.');
+
   const text = commentInput.value.trim();
   if (!text) return;
-  const entry = { user: state.user.id, text };
+
+  if (!Array.isArray(r.comments)) r.comments = [];
+  const author = state.user.id || state.auth.email || 'user';
+  const entry = { user: author, text };
   r.comments.push(entry);
+
   const key = String(r.id);
-  if (!state.social.commentsByPost[key]) state.social.commentsByPost[key] = [];
+  if (!Array.isArray(state.social.commentsByPost[key])) state.social.commentsByPost[key] = [];
   state.social.commentsByPost[key].push(entry);
-  if (supabaseClient && state.auth.loggedIn && state.auth.userId) {
-    await supabaseClient.from('post_comments').insert({
-      post_id: key,
-      user_id: state.auth.userId,
-      author_username: state.user.id || state.auth.email || 'user',
-      body: text
-    }).catch(() => {});
-    await sendSocialNotification(resolveTargetAuthId(r.userId, r), 'comment', key, '@' + state.user.id + ' ne comment kiya: "' + text + '"');
-  }
+
   commentInput.value = '';
-  save(); renderCommentsList(r.id); renderFeed();
+  save();
+  renderCommentsList(r.id);
+  renderFeed();
   if (state.activePostId === r.id && !postModal.classList.contains('hidden')) renderPostModalActions(r.id);
+
+  if (supabaseClient && state.auth.loggedIn && state.auth.userId) {
+    try {
+      const { error } = await supabaseClient.from('post_comments').insert({
+        post_id: key,
+        user_id: state.auth.userId,
+        author_username: author,
+        body: text
+      });
+      if (error) {
+        console.warn('Comment sync failed:', error.message);
+      } else {
+        await sendSocialNotification(
+          resolveTargetAuthId(r.userId, r),
+          'comment',
+          key,
+          '@' + author + ' ne comment kiya: "' + text + '"'
+        );
+      }
+    } catch (err) {
+      console.warn('Comment error:', err);
+    }
+  }
 };
 
 function renderNotifs() {
