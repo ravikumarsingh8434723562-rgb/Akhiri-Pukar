@@ -25,6 +25,19 @@ const DEFAULT_USER = {
   following: 0
 };
 
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeAttr(val) {
+  return escapeHtml(val).replace(/`/g, '&#96;');
+}
+
 function getProfileStorageKey(emailOrId) {
   const key = (emailOrId || 'guest').toString().trim().toLowerCase();
   return `ap_profile_${encodeURIComponent(key)}`;
@@ -61,6 +74,7 @@ const initialUser = initialAuth.loggedIn && initialAuth.email
 const state = {
   tab: 'trend',
   pMode: 'uploads',
+  isMuted: true,
   activeCommentId: null,
   activeCreatorId: null,
   activePostId: null,
@@ -162,6 +176,7 @@ const eBio = document.getElementById('eBio');
 const dupWarning = document.getElementById('dupWarning');
 
 let videoObserver = null;
+let isHydratingSocial = false;
 
 function getAuthRedirectUrl() {
   return window.AKHIRI_CONFIG.siteUrl || `${location.origin}${location.pathname}`;
@@ -260,7 +275,8 @@ async function sendSocialNotification(recipientId, type, postId, message) {
 }
 
 async function hydrateSocialFromSupabase() {
-  if (!supabaseClient) return;
+  if (!supabaseClient || isHydratingSocial) return;
+  isHydratingSocial = true;
   try {
     const { data: profiles } = await supabaseClient
       .from('profiles')
@@ -377,6 +393,8 @@ async function hydrateSocialFromSupabase() {
     }
   } catch (err) {
     console.warn('Social hydrate warning:', err);
+  } finally {
+    isHydratingSocial = false;
   }
 }
 
@@ -623,18 +641,30 @@ function isVerifiedReporter(userId) {
   return posts.length >= 2 && flags === 0 && computeTrustScore(userId) >= 85;
 }
 
+window.toggleFeedMute = (btn) => {
+  state.isMuted = !state.isMuted;
+  feedEl.querySelectorAll('video').forEach(v => {
+    v.muted = state.isMuted;
+    if (!state.isMuted) v.play().catch(() => {});
+  });
+  feedEl.querySelectorAll('.mute-toggle-btn').forEach(b => {
+    b.textContent = state.isMuted ? '🔇' : '🔊';
+  });
+  if (btn) btn.textContent = state.isMuted ? '🔇' : '🔊';
+};
+
 function setupVideoAutoplay() {
   if (videoObserver) videoObserver.disconnect();
   const videos = feedEl.querySelectorAll('video');
   if (!videos.length) return;
   if (!('IntersectionObserver' in window)) {
-    videos.forEach(v => { v.muted = true; v.play().catch(() => {}); });
+    videos.forEach(v => { v.muted = state.isMuted; v.play().catch(() => {}); });
     return;
   }
   videoObserver = new IntersectionObserver(entries => {
     entries.forEach(entry => {
       const v = entry.target;
-      v.muted = true;
+      v.muted = state.isMuted;
       if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
         v.play().catch(() => {});
       } else {
@@ -664,8 +694,8 @@ function renderNotifBadge() {
 function renderTopBar() {
   const btn = document.getElementById('openProfile');
   btn.innerHTML = state.user.avatar
-    ? `<img src="${state.user.avatar}" alt="avatar" />`
-    : (state.user.name && state.user.name !== 'New User' ? state.user.name[0].toUpperCase() : getSilhouetteAvatarSvg());
+    ? `<img src="${escapeAttr(state.user.avatar)}" alt="avatar" />`
+    : (state.user.name && state.user.name !== 'New User' ? escapeHtml(state.user.name[0].toUpperCase()) : getSilhouetteAvatarSvg());
   tabCity.textContent = (state.user.city || 'CITY').toUpperCase();
   renderNotifBadge();
 }
@@ -696,43 +726,47 @@ function renderFeed() {
 
     const displayHandle = isOwn ? state.user.id : r.userId;
     const leftAvatar = isOwn && state.user.avatar
-      ? `<img src="${state.user.avatar}" alt="avatar" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />`
-      : displayHandle[0].toUpperCase();
+      ? `<img src="${escapeAttr(state.user.avatar)}" alt="avatar" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />`
+      : escapeHtml((displayHandle || 'U')[0].toUpperCase());
 
     const liveBadge = r.isLiveCapture
       ? `<div class="live-capture-tag" style="position:absolute;top:14px;left:14px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,0.78);color:#fff;font-size:11px;font-weight:600;"><span style="width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;"></span>Live Capture</div>`
       : '';
 
     const mediaKind = inferMediaType(r.mediaUrl, r.mediaType);
+    const muteBtn = mediaKind === 'video'
+      ? `<button type="button" class="mute-toggle-btn" onclick="toggleFeedMute(this)" style="position:absolute;top:66px;right:14px;z-index:6;width:40px;height:40px;border-radius:50%;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.82);color:#fff;font-size:16px;cursor:pointer;">${state.isMuted ? '🔇' : '🔊'}</button>`
+      : '';
     const media = mediaKind === 'video'
-      ? `<video src="${r.mediaUrl}" preload="metadata" loop muted playsinline controlslist="nodownload"></video>`
-      : `<img src="${r.mediaUrl}" alt="report" loading="lazy" />`;
+      ? `<video src="${escapeAttr(r.mediaUrl)}" preload="metadata" loop ${state.isMuted ? 'muted' : ''} playsinline controlslist="nodownload"></video>`
+      : `<img src="${escapeAttr(r.mediaUrl)}" alt="report" loading="lazy" />`;
 
     return `
       <section class="reel">
         ${liveBadge}
+        ${muteBtn}
         ${media}
-        <div class="status-chip ${st.cls}">${st.label}</div>
+        <div class="status-chip ${st.cls}">${escapeHtml(st.label)}</div>
         <div class="overlay">
           <div class="user-row">
-            <div class="creator-trigger" onclick="openUserProfile('${displayHandle}', '${r.city}', '${r.state}')">
+            <div class="creator-trigger" onclick="openUserProfile('${escapeAttr(displayHandle)}', '${escapeAttr(r.city)}', '${escapeAttr(r.state)}')">
               <div class="dot">${leftAvatar}</div>
               <div>
-                <div class="uid">${displayHandle} ${reporterVerified ? '<span class="badge-earned">Verified</span>' : ''} <span class="badge-earned">${credits} Cr</span></div>
-                <div class="loc">${r.area} • ${r.city}, ${r.state}</div>
+                <div class="uid">${escapeHtml(displayHandle)} ${reporterVerified ? '<span class="badge-earned">Verified</span>' : ''} <span class="badge-earned">${credits} Cr</span></div>
+                <div class="loc">${escapeHtml(r.area)} • ${escapeHtml(r.city)}, ${escapeHtml(r.state)}</div>
               </div>
             </div>
-            ${!isOwn ? `<button class="follow-btn ${isFollowing ? 'active' : ''}" onclick="toggleFollow('${r.userId}', '${r.ownerAuthId || ''}')">${isFollowing ? 'Following' : 'Follow'}</button>` : ''}
+            ${!isOwn ? `<button class="follow-btn ${isFollowing ? 'active' : ''}" onclick="toggleFollow('${escapeAttr(r.userId)}', '${escapeAttr(r.ownerAuthId || '')}')">${isFollowing ? 'Following' : 'Follow'}</button>` : ''}
           </div>
-          <div class="desc"><strong>${r.cat}:</strong> ${r.desc}</div>
+          <div class="desc"><strong>${escapeHtml(r.cat)}:</strong> ${escapeHtml(r.desc)}</div>
         </div>
         <div class="rail">
-          <button class="rail-btn ${v === 'like' ? 'locked' : ''}" onclick="castVote('${r.id}','like')">👍<span>${likesCount}</span></button>
-          <button class="rail-btn ${v === 'dislike' ? 'locked' : ''}" onclick="castVote('${r.id}','dislike')">👎<span>${r.dislikes}</span></button>
-          <button class="rail-btn" onclick="openComments('${r.id}')">💬<span>${commentsCount}</span></button>
-          <button class="rail-btn ${isFlagged ? 'flagged' : ''}" onclick="flagFalseInfo('${r.id}')" title="False Info">⚠<span>${r.flags || 0}</span></button>
-          <button class="rail-btn" onclick="shareReport('${r.id}')">➤<span>Share</span></button>
-          <button class="rail-btn ${isSaved ? 'locked' : ''}" onclick="toggleSave('${r.id}')">🔖<span>${isSaved ? 'Saved' : 'Save'}</span></button>
+          <button class="rail-btn ${v === 'like' ? 'locked' : ''}" onclick="castVote('${escapeAttr(r.id)}','like')">👍<span>${likesCount}</span></button>
+          <button class="rail-btn ${v === 'dislike' ? 'locked' : ''}" onclick="castVote('${escapeAttr(r.id)}','dislike')">👎<span>${r.dislikes}</span></button>
+          <button class="rail-btn" onclick="openComments('${escapeAttr(r.id)}')">💬<span>${commentsCount}</span></button>
+          <button class="rail-btn ${isFlagged ? 'flagged' : ''}" onclick="flagFalseInfo('${escapeAttr(r.id)}')" title="False Info">⚠<span>${r.flags || 0}</span></button>
+          <button class="rail-btn" onclick="shareReport('${escapeAttr(r.id)}')">➤<span>Share</span></button>
+          <button class="rail-btn ${isSaved ? 'locked' : ''}" onclick="toggleSave('${escapeAttr(r.id)}')">🔖<span>${isSaved ? 'Saved' : 'Save'}</span></button>
         </div>
       </section>`;
   }).join('');
@@ -769,13 +803,13 @@ function renderProfile() {
   document.getElementById('trustDesc').textContent = verified ? 'Earned Verified Reporter (85+ trust, 0 flags)' : 'Need 2+ reports, 0 flags & 85+ trust for Verified';
 
   const av = document.getElementById('pAvatar');
-  av.innerHTML = u.avatar ? `<img src="${u.avatar}" alt="avatar" />` : getSilhouetteAvatarSvg();
+  av.innerHTML = u.avatar ? `<img src="${escapeAttr(u.avatar)}" alt="avatar" />` : getSilhouetteAvatarSvg();
 
   const gridItems = state.pMode === 'uploads' ? uploads : savedList;
   document.getElementById('pGrid').innerHTML = gridItems.length
     ? gridItems.map(r => inferMediaType(r.mediaUrl, r.mediaType) === 'video'
-        ? `<video src="${r.mediaUrl}" preload="metadata" muted onclick="openPostModal('${r.id}')"></video>`
-        : `<img src="${r.mediaUrl}" alt="post" onclick="openPostModal('${r.id}')" />`).join('')
+        ? `<video src="${escapeAttr(r.mediaUrl)}" preload="metadata" muted onclick="openPostModal('${escapeAttr(r.id)}')"></video>`
+        : `<img src="${escapeAttr(r.mediaUrl)}" alt="post" onclick="openPostModal('${escapeAttr(r.id)}')" />`).join('')
     : `<div style="grid-column:span 3;text-align:center;color:#94a3b8;padding:24px;">${state.pMode === 'uploads' ? 'Koi upload nahi hai' : 'Koi saved item nahi hai'}</div>`;
   renderNotifBadge();
 }
@@ -940,8 +974,8 @@ window.openPostModal = id => {
   state.activePostId = id;
   document.getElementById('postModalTitle').textContent = `${r.cat} • ${getStatusInfo(r).label}`;
   document.getElementById('postModalMedia').innerHTML = inferMediaType(r.mediaUrl, r.mediaType) === 'video'
-    ? `<video src="${r.mediaUrl}" controls playsinline></video>`
-    : `<img src="${r.mediaUrl}" alt="report" />`;
+    ? `<video src="${escapeAttr(r.mediaUrl)}" controls playsinline></video>`
+    : `<img src="${escapeAttr(r.mediaUrl)}" alt="report" />`;
   document.getElementById('postModalMeta').textContent = `@${r.userId} • ${r.area}, ${r.city}`;
   document.getElementById('postModalDesc').textContent = r.desc;
 
@@ -1013,7 +1047,7 @@ function renderCreatorProfile(uid) {
 
   document.getElementById('cHandle').textContent = c.id;
   document.getElementById('cName').textContent = c.name;
-  document.getElementById('cAvatar').innerHTML = c.id ? c.id[0].toUpperCase() : getSilhouetteAvatarSvg();
+  document.getElementById('cAvatar').innerHTML = c.id ? escapeHtml(c.id[0].toUpperCase()) : getSilhouetteAvatarSvg();
   document.getElementById('cPosts').textContent = posts.length;
   document.getElementById('cFollowers').textContent = followersCount;
   document.getElementById('cFollowing').textContent = c.following;
@@ -1031,8 +1065,8 @@ function renderCreatorProfile(uid) {
 
   document.getElementById('cGrid').innerHTML = posts.length
     ? posts.map(r => inferMediaType(r.mediaUrl, r.mediaType) === 'video'
-        ? `<video src="${r.mediaUrl}" preload="metadata" muted onclick="openPostModal('${r.id}')"></video>`
-        : `<img src="${r.mediaUrl}" alt="post" onclick="openPostModal('${r.id}')" />`).join('')
+        ? `<video src="${escapeAttr(r.mediaUrl)}" preload="metadata" muted onclick="openPostModal('${escapeAttr(r.id)}')"></video>`
+        : `<img src="${escapeAttr(r.mediaUrl)}" alt="post" onclick="openPostModal('${escapeAttr(r.id)}')" />`).join('')
     : '<div style="grid-column:span 3;text-align:center;color:#94a3b8;padding:24px;">Koi report nahi hai</div>';
 }
 
@@ -1156,8 +1190,8 @@ function setPreview(url, type, label, isLive = false) {
   fileStatus.textContent = label;
   mediaPreviewBox.classList.remove('hidden');
   mediaPreviewBox.innerHTML = type === 'video'
-    ? `<video src="${url}" controls muted playsinline></video>`
-    : `<img src="${url}" alt="preview" />`;
+    ? `<video src="${escapeAttr(url)}" controls muted playsinline></video>`
+    : `<img src="${escapeAttr(url)}" alt="preview" />`;
 }
 
 window.castVote = (id, type) => {
@@ -1234,7 +1268,7 @@ document.getElementById('creatorFlagBtn').onclick = () => {
 function renderNotifs() {
   const el = document.getElementById('notifList');
   el.innerHTML = state.notifications.length
-    ? state.notifications.map(n => `<div class="notif-item ${n.read ? 'read' : ''}"><strong>${n.area || 'Activity'}:</strong> @${n.userId}<div style="margin-top:4px;">${n.reason}</div><div class="notif-meta">${n.time} • ${n.read ? 'Read' : 'Unread'}</div></div>`).join('')
+    ? state.notifications.map(n => `<div class="notif-item ${n.read ? 'read' : ''}"><strong>${escapeHtml(n.area || 'Activity')}:</strong> @${escapeHtml(n.userId)}<div style="margin-top:4px;">${escapeHtml(n.reason)}</div><div class="notif-meta">${escapeHtml(n.time)} • ${n.read ? 'Read' : 'Unread'}</div></div>`).join('')
     : '<div class="notif-item read">Koi notification nahi hai.</div>';
 }
 document.getElementById('openNotifBtn').onclick = async () => {
@@ -1489,13 +1523,13 @@ window.openComments = id => {
     const r = state.reports.find(x => x.id === id);
     const list = getPostComments(id, r?.comments || []);
     document.getElementById('commentList').innerHTML = list.length
-      ? list.map(c => `<div class="comment"><strong>${c.user}:</strong> ${c.text}</div>`).join('')
+      ? list.map(c => `<div class="comment"><strong>${escapeHtml(c.user)}:</strong> ${escapeHtml(c.text)}</div>`).join('')
       : '<div class="comment">Pehla opinion likho.</div>';
     commentModal.classList.remove('hidden');
     await hydrateSocialFromSupabase();
     const refreshed = getPostComments(id, r?.comments || []);
     document.getElementById('commentList').innerHTML = refreshed.length
-      ? refreshed.map(c => `<div class="comment"><strong>${c.user}:</strong> ${c.text}</div>`).join('')
+      ? refreshed.map(c => `<div class="comment"><strong>${escapeHtml(c.user)}:</strong> ${escapeHtml(c.text)}</div>`).join('')
       : '<div class="comment">Pehla opinion likho.</div>';
   });
 };
