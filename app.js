@@ -69,6 +69,33 @@ function safeJsonParse(key, fallback) {
   }
 }
 
+function formatTimeAgo(input, fallbackText) {
+  if (input === null || input === undefined || input === '') return fallbackText || 'Just now';
+  const ts = typeof input === 'number' ? input : Date.parse(String(input));
+  if (!Number.isFinite(ts)) return fallbackText || 'Just now';
+
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return (diffSec <= 1 ? 1 : diffSec) + ' sec ago';
+
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return diffMin + (diffMin === 1 ? ' min ago' : ' mins ago');
+
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return diffHr + (diffHr === 1 ? ' hr ago' : ' hrs ago');
+
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return diffDay + (diffDay === 1 ? ' day ago' : ' days ago');
+
+  const diffWeek = Math.floor(diffDay / 7);
+  if (diffDay < 30) return diffWeek + (diffWeek === 1 ? ' week ago' : ' weeks ago');
+
+  const diffMonth = Math.floor(diffDay / 30);
+  if (diffDay < 365) return diffMonth + (diffMonth === 1 ? ' month ago' : ' months ago');
+
+  const diffYear = Math.floor(diffDay / 365);
+  return diffYear + (diffYear === 1 ? ' yr ago' : ' yrs ago');
+}
+
 function getProfileStorageKey(emailOrId) {
   const key = (emailOrId || 'guest').toString().trim().toLowerCase();
   return 'ap_profile_' + encodeURIComponent(key);
@@ -713,7 +740,8 @@ window.flagFalseInfo = function (reportId) {
       userId: r.userId,
       area: r.area + ', ' + r.city,
       reason,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      createdAt: Date.now(),
+      time: formatTimeAgo(Date.now()),
       read: false
     });
     if (supabaseClient && r.synced) {
@@ -817,7 +845,10 @@ function renderCommentsList(id) {
   const r = state.reports.find(x => String(x.id) === String(id));
   const list = getPostComments(id, r ? r.comments : []);
   document.getElementById('commentList').innerHTML = list.length
-    ? list.map(c => '<div class="comment"><strong>' + escapeHtml(c.user) + ':</strong> ' + escapeHtml(c.text) + '</div>').join('')
+    ? list.map(c => {
+        const ago = formatTimeAgo(c.createdAt, c.time || 'Just now');
+        return '<div class="comment"><strong>' + escapeHtml(c.user) + ':</strong> ' + escapeHtml(c.text) + '<div class="comment-meta" style="font-size:11px;color:#94a3b8;margin-top:2px;">' + escapeHtml(ago) + '</div></div>';
+      }).join('')
     : '<div class="comment">Pehla opinion likho.</div>';
 }
 
@@ -844,7 +875,8 @@ document.getElementById('commentForm').onsubmit = async e => {
 
   if (!Array.isArray(r.comments)) r.comments = [];
   const author = state.user.id || state.auth.email || 'user';
-  const entry = { user: author, text };
+  const nowTs = Date.now();
+  const entry = { user: author, text, createdAt: nowTs, time: formatTimeAgo(nowTs) };
   r.comments.push(entry);
 
   const key = String(r.id);
@@ -884,7 +916,10 @@ document.getElementById('commentForm').onsubmit = async e => {
 function renderNotifs() {
   const el = document.getElementById('notifList');
   el.innerHTML = state.notifications.length
-    ? state.notifications.map(n => '<div class="notif-item ' + (n.read ? 'read' : '') + '"><strong>' + escapeHtml(n.area || 'Activity') + ':</strong> @' + escapeHtml(n.userId) + '<div style="margin-top:4px;">' + escapeHtml(n.reason) + '</div><div class="notif-meta">' + escapeHtml(n.time) + ' • ' + (n.read ? 'Read' : 'Unread') + '</div></div>').join('')
+    ? state.notifications.map(n => {
+        const ago = formatTimeAgo(n.createdAt, n.time || 'Just now');
+        return '<div class="notif-item ' + (n.read ? 'read' : '') + '"><strong>' + escapeHtml(n.area || 'Activity') + ':</strong> @' + escapeHtml(n.userId) + '<div style="margin-top:4px;">' + escapeHtml(n.reason) + '</div><div class="notif-meta">' + escapeHtml(ago) + ' • ' + (n.read ? 'Read' : 'Unread') + '</div></div>';
+      }).join('')
     : '<div class="notif-item read">Koi notification nahi hai.</div>';
 }
 document.getElementById('openNotifBtn').onclick = async () => {
@@ -1248,22 +1283,33 @@ async function hydrateSocialFromSupabase() {
       comments.forEach(row => {
         const key = String(row.post_id);
         if (!commentsMap[key]) commentsMap[key] = [];
-        commentsMap[key].push({ id: row.id, user: row.author_username || 'user', text: row.body });
+        const createdTs = row.created_at ? Date.parse(row.created_at) : Date.now();
+        commentsMap[key].push({
+          id: row.id,
+          user: row.author_username || 'user',
+          text: row.body,
+          createdAt: createdTs,
+          time: formatTimeAgo(createdTs)
+        });
       });
       state.social.commentsByPost = commentsMap;
     }
     if (state.auth.loggedIn && state.auth.userId) {
       const { data: notifs } = await supabaseClient.from('notifications').select('id, actor_username, type, post_id, message, is_read, created_at').eq('recipient_id', state.auth.userId).order('created_at', { ascending: false }).limit(50);
       if (Array.isArray(notifs)) {
-        const cloudNotifs = notifs.map(n => ({
-          id: n.id,
-          userId: n.actor_username || 'user',
-          area: n.type === 'follow' ? 'New Follower' : (n.type === 'like' ? 'Post Like' : 'New Comment'),
-          reason: n.message || '',
-          time: n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-          read: !!n.is_read,
-          fromCloud: true
-        }));
+        const cloudNotifs = notifs.map(n => {
+          const createdTs = n.created_at ? Date.parse(n.created_at) : Date.now();
+          return {
+            id: n.id,
+            userId: n.actor_username || 'user',
+            area: n.type === 'follow' ? 'New Follower' : (n.type === 'like' ? 'Post Like' : 'New Comment'),
+            reason: n.message || '',
+            createdAt: createdTs,
+            time: formatTimeAgo(createdTs),
+            read: !!n.is_read,
+            fromCloud: true
+          };
+        });
         state.notifications = [...cloudNotifs, ...state.notifications.filter(x => !x.fromCloud)];
       }
     }
