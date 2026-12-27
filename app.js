@@ -189,6 +189,9 @@ function scheduleRealtimeSync(delay = 250) {
     if (!notifModal.classList.contains('hidden')) {
       renderNotifs();
     }
+    if (state.activePostId && !postModal.classList.contains('hidden')) {
+      renderPostModalActions(state.activePostId);
+    }
   }, delay);
 }
 
@@ -1020,6 +1023,39 @@ window.downloadReportMedia = async (id) => {
   }
 };
 
+function getOrCreatePostModalActionBar() {
+  let bar = document.getElementById('postModalActions');
+  if (bar) return bar;
+  const descEl = document.getElementById('postModalDesc');
+  if (!descEl) return null;
+  bar = document.createElement('div');
+  bar.id = 'postModalActions';
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;';
+  descEl.insertAdjacentElement('afterend', bar);
+  return bar;
+}
+
+function renderPostModalActions(id) {
+  const r = state.reports.find(x => x.id === id);
+  const bar = getOrCreatePostModalActionBar();
+  if (!r || !bar) return;
+
+  const v = state.votes[r.id];
+  const isSaved = state.saved.includes(r.id);
+  const isFlagged = state.flaggedReports.includes(r.id);
+  const likesCount = getPostLikesCount(r);
+  const commentsCount = getPostComments(r.id, r.comments).length;
+
+  bar.innerHTML = `
+    <button type="button" class="rail-btn ${v === 'like' ? 'locked' : ''}" onclick="castVote('${escapeAttr(r.id)}','like')">👍 ${likesCount}</button>
+    <button type="button" class="rail-btn ${v === 'dislike' ? 'locked' : ''}" onclick="castVote('${escapeAttr(r.id)}','dislike')">👎 ${r.dislikes}</button>
+    <button type="button" class="rail-btn" onclick="openComments('${escapeAttr(r.id)}')">💬 ${commentsCount}</button>
+    <button type="button" class="rail-btn ${isFlagged ? 'flagged' : ''}" onclick="flagFalseInfo('${escapeAttr(r.id)}')">⚠ ${r.flags || 0}</button>
+    <button type="button" class="rail-btn" onclick="shareReport('${escapeAttr(r.id)}')">➤ Share</button>
+    <button type="button" class="rail-btn ${isSaved ? 'locked' : ''}" onclick="toggleSave('${escapeAttr(r.id)}')">🔖 ${isSaved ? 'Saved' : 'Save'}</button>
+  `;
+}
+
 window.openPostModal = id => {
   const r = state.reports.find(x => x.id === id);
   if (!r) return;
@@ -1030,6 +1066,7 @@ window.openPostModal = id => {
     : `<img src="${escapeAttr(r.mediaUrl)}" alt="report" />`;
   document.getElementById('postModalMeta').textContent = `@${r.userId} • ${r.area}, ${r.city}`;
   document.getElementById('postModalDesc').textContent = r.desc;
+  renderPostModalActions(id);
 
   const isOwn = isOwnReport(r);
   const resBtn = document.getElementById('toggleResolveBtn');
@@ -1193,6 +1230,7 @@ window.flagFalseInfo = (reportId) => {
     await sendSocialNotification(recipientId, 'comment', r.id, `Flag on ${r.area}: ${reason}`);
     save(); renderFeed(); renderProfile();
     if (state.activeCreatorId === r.userId) renderCreatorProfile(r.userId);
+    if (state.activePostId === reportId && !postModal.classList.contains('hidden')) renderPostModalActions(reportId);
     alert('False info flag lag gaya (-1 trust point).');
   });
 };
@@ -1271,12 +1309,14 @@ window.castVote = (id, type) => {
       r.dislikes++;
     }
     save(); renderFeed(); renderProfile();
+    if (state.activePostId === id && !postModal.classList.contains('hidden')) renderPostModalActions(id);
   });
 };
 window.toggleSave = (id) => {
   requireAuth(() => {
     state.saved = state.saved.includes(id) ? state.saved.filter(x => x !== id) : [...state.saved, id];
     save(); renderFeed(); renderProfile();
+    if (state.activePostId === id && !postModal.classList.contains('hidden')) renderPostModalActions(id);
   });
 };
 window.shareReport = async (id) => {
@@ -1619,6 +1659,7 @@ document.getElementById('commentForm').onsubmit = async e => {
   save();
   renderCommentsList(r.id);
   renderFeed();
+  if (state.activePostId === r.id && !postModal.classList.contains('hidden')) renderPostModalActions(r.id);
 };
 
 renderFeed();
