@@ -262,6 +262,36 @@
       margin-bottom: 12px;
     }
 
+    /* Pinned header & footer inside Alerts and Comments modals */
+    #notifModal .card,
+    #commentModal .card {
+      height: 85dvh;
+      max-height: 85dvh;
+      overflow: hidden;
+    }
+    #notifModal .modal-head,
+    #commentModal .modal-head {
+      flex: 0 0 auto;
+      margin-bottom: 0;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    #notifList,
+    #commentList {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-right: 4px;
+    }
+    #notifModal .btn-row,
+    #commentModal #commentForm {
+      flex: 0 0 auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+    }
+
     /* Profile */
     .profile-wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .profile-top { display: flex; align-items: center; gap: 16px; }
