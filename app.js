@@ -177,6 +177,53 @@ const dupWarning = document.getElementById('dupWarning');
 
 let videoObserver = null;
 let isHydratingSocial = false;
+let realtimeSyncTimer = null;
+
+function scheduleRealtimeSync(delay = 250) {
+  if (realtimeSyncTimer) clearTimeout(realtimeSyncTimer);
+  realtimeSyncTimer = setTimeout(async () => {
+    await hydrateSocialFromSupabase();
+    if (state.activeCommentId && !commentModal.classList.contains('hidden')) {
+      renderCommentsList(state.activeCommentId);
+    }
+    if (!notifModal.classList.contains('hidden')) {
+      renderNotifs();
+    }
+  }, delay);
+}
+
+function subscribeRealtimeUpdates() {
+  if (!supabaseClient) return;
+  if (window.__akhiriPukarChannel) {
+    supabaseClient.removeChannel(window.__akhiriPukarChannel);
+    window.__akhiriPukarChannel = null;
+  }
+
+  const channel = supabaseClient
+    .channel('akhiri-pukar-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, (payload) => {
+      const row = payload.new;
+      if (state.auth.userId && row && row.recipient_id && row.recipient_id !== state.auth.userId) return;
+      scheduleRealtimeSync(150);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'post_likes' }, () => {
+      scheduleRealtimeSync(200);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'post_comments' }, () => {
+      scheduleRealtimeSync(200);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'follows' }, () => {
+      scheduleRealtimeSync(250);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'reports' }, () => {
+      fetchSharedReports();
+    })
+    .subscribe((status) => {
+      console.log('Realtime status:', status);
+    });
+
+  window.__akhiriPukarChannel = channel;
+}
 
 function getAuthRedirectUrl() {
   return window.AKHIRI_CONFIG.siteUrl || `${location.origin}${location.pathname}`;
@@ -333,7 +380,9 @@ async function hydrateSocialFromSupabase() {
       likes.forEach(row => {
         const key = String(row.post_id);
         if (!likesMap[key]) likesMap[key] = [];
-        likesMap[key].push(row.user_id);
+        if (!likesMap[key].includes(row.user_id)) {
+          likesMap[key].push(row.user_id);
+        }
         if (state.auth.userId && row.user_id === state.auth.userId) {
           state.votes[key] = 'like';
         }
@@ -562,6 +611,7 @@ async function completeLoginSuccess(email, provider = 'email', userId = '') {
   authPage.classList.add('hidden');
   renderTopBar();
   renderFeed();
+  subscribeRealtimeUpdates();
   await hydrateProfileFromSupabase(state.auth.userId, normalizedEmail);
   await fetchSharedReports();
 
@@ -589,6 +639,7 @@ function applySupabaseSession(session) {
     state.user = loadUserProfile(email);
     save();
     renderTopBar();
+    subscribeRealtimeUpdates();
     hydrateProfileFromSupabase(userId, email);
     hydrateSocialFromSupabase();
     if (!wasLoggedIn && !authPage.classList.contains('hidden')) {
@@ -607,6 +658,7 @@ function applySupabaseSession(session) {
 
 async function initSupabaseAuth() {
   if (!supabaseClient) return;
+  subscribeRealtimeUpdates();
   const { data } = await supabaseClient.auth.getSession();
   applySupabaseSession(data.session);
   supabaseClient.auth.onAuthStateChange((_event, session) => {
@@ -1272,9 +1324,10 @@ function renderNotifs() {
     : '<div class="notif-item read">Koi notification nahi hai.</div>';
 }
 document.getElementById('openNotifBtn').onclick = async () => {
-  await hydrateSocialFromSupabase();
   renderNotifs();
   notifModal.classList.remove('hidden');
+  await hydrateSocialFromSupabase();
+  renderNotifs();
 };
 document.getElementById('closeNotif').onclick = () => notifModal.classList.add('hidden');
 document.getElementById('markAllReadBtn').onclick = async () => {
@@ -1517,20 +1570,21 @@ document.getElementById('uploadForm').onsubmit = async e => {
   renderProfile();
 };
 
+function renderCommentsList(id) {
+  const r = state.reports.find(x => x.id === id);
+  const list = getPostComments(id, r?.comments || []);
+  document.getElementById('commentList').innerHTML = list.length
+    ? list.map(c => `<div class="comment"><strong>${escapeHtml(c.user)}:</strong> ${escapeHtml(c.text)}</div>`).join('')
+    : '<div class="comment">Pehla opinion likho.</div>';
+}
+
 window.openComments = id => {
   requireAuth(async () => {
     state.activeCommentId = id;
-    const r = state.reports.find(x => x.id === id);
-    const list = getPostComments(id, r?.comments || []);
-    document.getElementById('commentList').innerHTML = list.length
-      ? list.map(c => `<div class="comment"><strong>${escapeHtml(c.user)}:</strong> ${escapeHtml(c.text)}</div>`).join('')
-      : '<div class="comment">Pehla opinion likho.</div>';
+    renderCommentsList(id);
     commentModal.classList.remove('hidden');
     await hydrateSocialFromSupabase();
-    const refreshed = getPostComments(id, r?.comments || []);
-    document.getElementById('commentList').innerHTML = refreshed.length
-      ? refreshed.map(c => `<div class="comment"><strong>${escapeHtml(c.user)}:</strong> ${escapeHtml(c.text)}</div>`).join('')
-      : '<div class="comment">Pehla opinion likho.</div>';
+    renderCommentsList(id);
   });
 };
 document.getElementById('closeComment').onclick = () => commentModal.classList.add('hidden');
@@ -1563,7 +1617,7 @@ document.getElementById('commentForm').onsubmit = async e => {
 
   commentInput.value = '';
   save();
-  openComments(r.id);
+  renderCommentsList(r.id);
   renderFeed();
 };
 
