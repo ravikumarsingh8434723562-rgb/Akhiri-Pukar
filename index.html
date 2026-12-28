@@ -9,6 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css" />
 
   <style>
     :root {
@@ -35,7 +36,6 @@
 
     .hidden { display: none !important; }
 
-    /* Top Bar */
     .topbar {
       position: fixed;
       top: 0; left: 0; right: 0;
@@ -105,7 +105,6 @@
     }
     .tab-btn.active { background: var(--text); color: var(--bg); }
 
-    /* Feed */
     .feed {
       height: 100vh;
       overflow-y: auto;
@@ -232,7 +231,6 @@
     .rail-btn.locked { border-color: var(--accent); color: #7dd3fc; }
     .rail-btn.flagged { border-color: var(--warn); color: #fcd34d; }
 
-    /* Fullscreen Pages & Modals */
     .page, .modal {
       position: fixed;
       inset: 0;
@@ -262,7 +260,6 @@
       margin-bottom: 12px;
     }
 
-    /* Pinned header & footer inside Alerts and Comments modals */
     #notifModal .card,
     #commentModal .card {
       height: 85dvh;
@@ -292,7 +289,6 @@
       background: var(--panel);
     }
 
-    /* Profile */
     .profile-wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .profile-top { display: flex; align-items: center; gap: 16px; }
     .avatar-lg {
@@ -384,7 +380,6 @@
       width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 6px; cursor: pointer;
     }
 
-    /* Inputs */
     input, select, textarea {
       width: 100%;
       padding: 10px 12px;
@@ -443,7 +438,6 @@
   </style>
 </head>
 <body>
-  <!-- Top Bar -->
   <header class="topbar">
     <button id="openUpload" class="icon-btn" title="New Report">+</button>
     <nav class="tabs" aria-label="Feed Tabs">
@@ -460,10 +454,8 @@
     </div>
   </header>
 
-  <!-- Main Feed -->
   <main id="feed" class="feed"></main>
 
-  <!-- Auth Page -->
   <section id="authPage" class="page hidden">
     <div class="profile-wrap" style="margin-top:24px;">
       <div class="card">
@@ -488,7 +480,6 @@
     </div>
   </section>
 
-  <!-- Upload Page -->
   <section id="uploadPage" class="page hidden">
     <div class="profile-wrap">
       <div class="page-head">
@@ -517,9 +508,21 @@
 
         <div id="mediaPreviewBox" class="preview-box hidden"></div>
 
-        <input id="areaInput" type="text" placeholder="Area / Mohalla" required />
-        <input id="cityInput" type="text" placeholder="City" required />
-        <input id="stateInput" type="text" placeholder="State" required />
+        <div class="loc-group">
+          <div class="loc-row">
+            <input id="stateInput" type="text" placeholder="State" autocomplete="address-level1" />
+            <input id="cityInput" type="text" placeholder="City" autocomplete="address-level2" />
+          </div>
+          <div class="gps-bar" id="gpsBar">
+            <span id="gpsText" class="gps-text">Current location</span>
+            <button id="shareLocationBtn" type="button" class="gps-btn">
+              <span class="gps-dot" aria-hidden="true"></span>
+              <span>Share current location</span>
+            </button>
+          </div>
+          <input id="areaInput" type="hidden" value="" />
+        </div>
+
         <select id="catInput">
           <option value="Cleanliness">Cleanliness</option>
           <option value="Road Damage">Road Damage</option>
@@ -535,7 +538,6 @@
     </div>
   </section>
 
-  <!-- Own Profile Page -->
   <section id="profilePage" class="page hidden">
     <div class="profile-wrap">
       <div class="page-head">
@@ -597,7 +599,6 @@
     </div>
   </section>
 
-  <!-- Creator Profile Page -->
   <section id="creatorPage" class="page hidden">
     <div class="profile-wrap">
       <div class="page-head">
@@ -639,7 +640,6 @@
     </div>
   </section>
 
-  <!-- Post Detail Modal -->
   <div id="postModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
@@ -656,7 +656,6 @@
     </div>
   </div>
 
-  <!-- Notifications Modal -->
   <div id="notifModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
@@ -671,7 +670,6 @@
     </div>
   </div>
 
-  <!-- Edit Profile Modal -->
   <div id="editModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
@@ -695,7 +693,6 @@
     </div>
   </div>
 
-  <!-- Comments Modal -->
   <div id="commentModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
