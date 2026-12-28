@@ -10,434 +10,9 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="stylesheet" href="./style.css" />
-
-  <style>
-    :root {
-      --bg: #070b14;
-      --panel: #0f172a;
-      --panel-2: #16223b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --border: rgba(148, 163, 184, 0.22);
-      --accent: #38bdf8;
-      --accent-2: #22c55e;
-      --danger: #ef4444;
-      --warn: #f59e0b;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      height: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      overflow: hidden;
-    }
-
-    .hidden { display: none !important; }
-
-    .topbar {
-      position: fixed;
-      top: 0; left: 0; right: 0;
-      z-index: 20;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 10px 12px;
-      background: linear-gradient(to bottom, rgba(7, 11, 20, 0.92), rgba(7, 11, 20, 0));
-      pointer-events: none;
-    }
-    .topbar > * { pointer-events: auto; }
-
-    .icon-btn, .avatar-btn {
-      width: 40px; height: 40px;
-      border-radius: 50%;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.85);
-      color: var(--text);
-      display: grid; place-items: center;
-      cursor: pointer;
-      position: relative;
-      font-weight: 700;
-      overflow: hidden;
-    }
-    .avatar-btn img { width: 100%; height: 100%; object-fit: cover; }
-
-    .notif-btn { overflow: visible; }
-
-    .badge-count {
-      position: absolute;
-      top: -6px; right: -6px;
-      min-width: 20px; height: 20px;
-      padding: 0 5px;
-      border-radius: 999px;
-      background: var(--danger);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1;
-      border: 2px solid var(--bg);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      pointer-events: none;
-      z-index: 5;
-    }
-
-    .tabs {
-      display: flex;
-      gap: 6px;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid var(--border);
-      padding: 4px;
-      border-radius: 999px;
-    }
-    .tab-btn {
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .tab-btn.active { background: var(--text); color: var(--bg); }
-
-    .feed {
-      height: 100vh;
-      overflow-y: auto;
-      scroll-snap-type: y mandatory;
-    }
-    .reel {
-      position: relative;
-      height: 100vh;
-      width: 100%;
-      scroll-snap-align: start;
-      background: #000;
-      overflow: hidden;
-    }
-    .reel img, .reel video {
-      width: 100%; height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .video-pause-zone {
-      position: absolute;
-      top: 16%;
-      bottom: 16%;
-      left: 6%;
-      right: 20%;
-      z-index: 3;
-      cursor: pointer;
-      background: transparent;
-    }
-
-    .pause-indicator {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%) scale(0.92);
-      z-index: 4;
-      padding: 12px 16px;
-      border-radius: 999px;
-      background: rgba(15, 23, 42, 0.72);
-      color: #fff;
-      font-size: 20px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.16s ease, transform 0.16s ease;
-    }
-    .pause-indicator.show {
-      opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
-    }
-
-    .status-chip {
-      position: absolute;
-      top: 66px; left: 14px;
-      z-index: 4;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      background: rgba(15, 23, 42, 0.82);
-      border: 1px solid var(--border);
-    }
-    .status-chip.verified { border-color: var(--accent-2); color: #86efac; }
-    .status-chip.resolved { border-color: var(--accent); color: #7dd3fc; }
-    .status-chip.review { border-color: var(--warn); color: #fcd34d; }
-
-    .overlay {
-      position: absolute;
-      left: 0; right: 72px; bottom: 0;
-      z-index: 4;
-      padding: 20px 14px 26px;
-      background: linear-gradient(to top, rgba(7, 11, 20, 0.92), transparent);
-    }
-    .user-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-    .creator-trigger { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-    .dot {
-      width: 38px; height: 38px;
-      border-radius: 50%;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      display: grid; place-items: center;
-      font-weight: 700;
-      overflow: hidden;
-    }
-    .uid { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .badge-earned {
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 999px;
-      background: rgba(34, 197, 94, 0.2);
-      color: #86efac;
-      border: 1px solid rgba(34, 197, 94, 0.45);
-    }
-    .loc { font-size: 12px; color: var(--muted); }
-    .desc { font-size: 13px; line-height: 1.4; }
-
-    .follow-btn {
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.85);
-      color: var(--text);
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .follow-btn.active { background: var(--accent); color: var(--bg); border-color: transparent; }
-
-    .rail {
-      position: absolute;
-      right: 10px; bottom: 28px;
-      z-index: 5;
-      display: flex; flex-direction: column; gap: 10px;
-    }
-    .rail-btn {
-      width: 50px; height: 50px;
-      border-radius: 14px;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.85);
-      color: var(--text);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .rail-btn.locked { border-color: var(--accent); color: #7dd3fc; }
-    .rail-btn.flagged { border-color: var(--warn); color: #fcd34d; }
-
-    .page, .modal {
-      position: fixed;
-      inset: 0;
-      z-index: 40;
-      background: var(--bg);
-      overflow-y: auto;
-      padding: 16px;
-    }
-    .modal {
-      background: rgba(2, 6, 23, 0.8);
-      display: grid;
-      place-items: center;
-    }
-    .card {
-      width: 100%;
-      max-width: 520px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px;
-      display: flex; flex-direction: column; gap: 12px;
-      max-height: 90vh;
-      overflow-y: auto;
-    }
-    .page-head, .modal-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      margin-bottom: 12px;
-    }
-
-    #notifModal .card,
-    #commentModal .card {
-      height: 85dvh;
-      max-height: 85dvh;
-      overflow: hidden;
-    }
-    #notifModal .modal-head,
-    #commentModal .modal-head {
-      flex: 0 0 auto;
-      margin-bottom: 0;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-    #notifList,
-    #commentList {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding-right: 4px;
-    }
-    #notifModal .btn-row,
-    #commentModal #commentForm {
-      flex: 0 0 auto;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
-      background: var(--panel);
-    }
-
-    .profile-wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-    .profile-top { display: flex; align-items: center; gap: 16px; }
-    .avatar-lg {
-      width: 84px; height: 84px;
-      border-radius: 50%;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      display: grid; place-items: center;
-      position: relative;
-      overflow: visible;
-      flex-shrink: 0;
-    }
-    .avatar-lg-inner {
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      overflow: hidden;
-      display: grid;
-      place-items: center;
-    }
-    .avatar-lg-inner img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .quick-avatar {
-      position: absolute;
-      right: -3px;
-      bottom: -3px;
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      border: 3px solid var(--bg);
-      background: #ffffff;
-      color: #070b14;
-      font-weight: 800;
-      font-size: 20px;
-      line-height: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      padding: 0;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-    }
-    .stats { display: flex; gap: 20px; text-align: center; }
-    .stats strong { display: block; font-size: 17px; }
-    .stats span { font-size: 12px; color: var(--muted); }
-
-    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
-    .pill {
-      padding: 5px 10px;
-      border-radius: 999px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      font-size: 12px;
-    }
-    .pill.verified { border-color: var(--accent-2); color: #86efac; }
-
-    .trust-box {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px;
-    }
-    .trust-bar {
-      height: 8px;
-      border-radius: 999px;
-      background: var(--panel-2);
-      overflow: hidden;
-      margin: 8px 0;
-    }
-    .trust-fill { height: 100%; background: linear-gradient(90deg, var(--warn), var(--accent-2)); width: 0%; }
-
-    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn {
-      flex: 1;
-      min-width: 110px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .btn.primary { background: var(--accent); color: var(--bg); border-color: transparent; }
-    .btn.danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
-
-    .grid-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-    .grid-3 img, .grid-3 video {
-      width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 6px; cursor: pointer;
-    }
-
-    input, select, textarea {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      font-size: 14px;
-    }
-    .form-stack { display: flex; flex-direction: column; gap: 10px; }
-    .hint { font-size: 12px; color: var(--muted); }
-    .warn-box {
-      padding: 10px; border-radius: 10px;
-      background: rgba(245, 158, 11, 0.15);
-      border: 1px solid rgba(245, 158, 11, 0.45);
-      color: #fde68a; font-size: 13px;
-    }
-    .preview-box img, .preview-box video, .modal-media img, .modal-media video {
-      width: 100%; max-height: 300px; object-fit: cover; border-radius: 10px;
-    }
-    .notif-item, .comment {
-      padding: 10px; border-radius: 10px;
-      background: var(--panel-2); border: 1px solid var(--border); font-size: 13px;
-    }
-    .comment {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .comment-body {
-      flex: 1;
-      min-width: 0;
-      word-break: break-word;
-    }
-    .comment-del-btn {
-      flex: 0 0 auto;
-      width: 32px;
-      height: 32px;
-      border-radius: 999px;
-      border: 1px solid rgba(239, 68, 68, 0.35);
-      background: rgba(239, 68, 68, 0.14);
-      color: #fca5a5;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      padding: 0;
-    }
-    .comment-del-btn:hover {
-      background: rgba(239, 68, 68, 0.28);
-      color: #fff;
-    }
-    .notif-item.read { opacity: 0.7; }
-    .notif-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
-  </style>
 </head>
 <body>
+  <!-- Top Bar -->
   <header class="topbar">
     <button id="openUpload" class="icon-btn" title="New Report">+</button>
     <nav class="tabs" aria-label="Feed Tabs">
@@ -454,8 +29,10 @@
     </div>
   </header>
 
+  <!-- Main Feed -->
   <main id="feed" class="feed"></main>
 
+  <!-- Auth Page -->
   <section id="authPage" class="page hidden">
     <div class="profile-wrap" style="margin-top:24px;">
       <div class="card">
@@ -480,6 +57,7 @@
     </div>
   </section>
 
+  <!-- Upload Page -->
   <section id="uploadPage" class="page hidden">
     <div class="profile-wrap">
       <div class="page-head">
@@ -508,19 +86,29 @@
 
         <div id="mediaPreviewBox" class="preview-box hidden"></div>
 
-        <div class="loc-group">
-          <div class="loc-row">
-            <input id="stateInput" type="text" placeholder="State" autocomplete="address-level1" />
-            <input id="cityInput" type="text" placeholder="City" autocomplete="address-level2" />
+        <div class="loc-picker" data-loc-scope="upload">
+          <div class="loc-row-2">
+            <div class="loc-combo">
+              <input id="stateInput" type="text" placeholder="State" autocomplete="off" required />
+              <div class="loc-dropdown hidden" role="listbox"></div>
+            </div>
+            <div class="loc-combo">
+              <input id="cityInput" type="text" placeholder="City" autocomplete="off" required />
+              <div class="loc-dropdown hidden" role="listbox"></div>
+            </div>
           </div>
-          <div class="gps-bar" id="gpsBar">
-            <span id="gpsText" class="gps-text">Current location</span>
-            <button id="shareLocationBtn" type="button" class="gps-btn">
-              <span class="gps-dot" aria-hidden="true"></span>
-              <span>Share current location</span>
+          <div class="loc-gps-wrap">
+            <input id="areaInput" type="text" placeholder="Current location / Area" required />
+            <button type="button" class="loc-gps-btn" data-gps-trigger title="Use current location" aria-label="Use current location">
+              <span class="loc-gps-badge">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M12 21s-6-5.35-6-10.5a6 6 0 1 1 12 0C18 15.65 12 21 12 21z"/>
+                  <circle cx="12" cy="10.5" r="2.2"/>
+                </svg>
+              </span>
             </button>
           </div>
-          <input id="areaInput" type="hidden" value="" />
+          <div class="loc-status hint hidden"></div>
         </div>
 
         <select id="catInput">
@@ -538,6 +126,7 @@
     </div>
   </section>
 
+  <!-- Own Profile Page -->
   <section id="profilePage" class="page hidden">
     <div class="profile-wrap">
       <div class="page-head">
@@ -546,6 +135,7 @@
           <strong id="pHandle">new_user</strong>
         </div>
         <div style="display:flex;gap:8px;">
+          <button id="refreshProfileBtn" class="icon-btn refresh-btn" title="Refresh">↻</button>
           <button id="openUploadFromProfile" class="icon-btn">+</button>
           <button id="openEditFromTop" class="icon-btn">✎</button>
         </div>
@@ -599,6 +189,7 @@
     </div>
   </section>
 
+  <!-- Creator Profile Page -->
   <section id="creatorPage" class="page hidden">
     <div class="profile-wrap">
       <div class="page-head">
@@ -606,6 +197,7 @@
           <button id="closeCreator" class="icon-btn">←</button>
           <strong id="cHandle">reporter</strong>
         </div>
+        <button id="refreshCreatorBtn" class="icon-btn refresh-btn" title="Refresh">↻</button>
       </div>
       <div class="profile-top">
         <div class="avatar-lg">
@@ -640,6 +232,7 @@
     </div>
   </section>
 
+  <!-- Post Detail Modal -->
   <div id="postModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
@@ -656,6 +249,7 @@
     </div>
   </div>
 
+  <!-- Notifications Modal -->
   <div id="notifModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
@@ -670,6 +264,7 @@
     </div>
   </div>
 
+  <!-- Edit Profile Modal -->
   <div id="editModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
@@ -681,8 +276,32 @@
         <div id="eHandleHint" class="hint">No spaces allowed (a-z, 0-9, _ , .)</div>
         <input id="eName" type="text" placeholder="Full Name" required />
         <input id="eAge" type="text" placeholder="Age" />
-        <input id="eCity" type="text" placeholder="City" />
-        <input id="eState" type="text" placeholder="State" />
+
+        <div class="loc-picker" data-loc-scope="profile">
+          <div class="loc-row-2">
+            <div class="loc-combo">
+              <input id="eState" type="text" placeholder="State" autocomplete="off" />
+              <div class="loc-dropdown hidden" role="listbox"></div>
+            </div>
+            <div class="loc-combo">
+              <input id="eCity" type="text" placeholder="City" autocomplete="off" />
+              <div class="loc-dropdown hidden" role="listbox"></div>
+            </div>
+          </div>
+          <div class="loc-gps-wrap">
+            <input id="eArea" type="text" placeholder="Current location / Area (optional)" />
+            <button type="button" class="loc-gps-btn" data-gps-trigger title="Use current location" aria-label="Use current location">
+              <span class="loc-gps-badge">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M12 21s-6-5.35-6-10.5a6 6 0 1 1 12 0C18 15.65 12 21 12 21z"/>
+                  <circle cx="12" cy="10.5" r="2.2"/>
+                </svg>
+              </span>
+            </button>
+          </div>
+          <div class="loc-status hint hidden"></div>
+        </div>
+
         <input id="eNote" type="text" placeholder="Short note" />
         <textarea id="eBio" rows="2" placeholder="Bio"></textarea>
         <div class="btn-row">
@@ -693,6 +312,7 @@
     </div>
   </div>
 
+  <!-- Comments Modal -->
   <div id="commentModal" class="modal hidden">
     <div class="card">
       <div class="modal-head">
