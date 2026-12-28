@@ -137,7 +137,7 @@ const initialUser = initialAuth.loggedIn && initialAuth.email
 const state = {
   tab: 'trend',
   pMode: 'uploads',
-  isMuted: true,
+  isMuted: false,
   activeCommentId: null,
   activeCreatorId: null,
   activePostId: null,
@@ -411,7 +411,11 @@ window.toggleReelPause = function (reelEl, event) {
   if (!video) return;
   const indicator = reelEl.querySelector('.pause-indicator');
   if (video.paused) {
-    video.play().catch(() => {});
+    video.muted = state.isMuted;
+    video.play().catch(() => {
+      video.muted = true;
+      video.play().catch(() => {});
+    });
     if (indicator) {
       indicator.textContent = '▶';
       indicator.classList.add('show');
@@ -427,21 +431,51 @@ window.toggleReelPause = function (reelEl, event) {
   }
 };
 
+function unlockAudioOnFirstGesture() {
+  const handler = () => {
+    if (state.isMuted) return;
+    feedEl?.querySelectorAll('video').forEach(v => {
+      v.muted = false;
+      if (!v.paused) v.play().catch(() => {});
+    });
+    feedEl?.querySelectorAll('.mute-toggle-btn').forEach(b => {
+      b.textContent = '🔊';
+    });
+    document.removeEventListener('pointerdown', handler);
+    document.removeEventListener('keydown', handler);
+  };
+  document.addEventListener('pointerdown', handler, { once: true, passive: true });
+  document.addEventListener('keydown', handler, { once: true });
+}
+
 function setupVideoAutoplay() {
   if (!feedEl) return;
   if (videoObserver) videoObserver.disconnect();
   const videos = feedEl.querySelectorAll('video');
   if (!videos.length) return;
+  unlockAudioOnFirstGesture();
   if (!('IntersectionObserver' in window)) {
-    videos.forEach(v => { v.muted = state.isMuted; v.play().catch(() => {}); });
+    videos.forEach(v => {
+      v.muted = state.isMuted;
+      v.play().catch(() => {
+        v.muted = true;
+        v.play().catch(() => {});
+      });
+    });
     return;
   }
   videoObserver = new IntersectionObserver(entries => {
     entries.forEach(entry => {
       const v = entry.target;
-      v.muted = state.isMuted;
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.5) v.play().catch(() => {});
-      else v.pause();
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+        v.muted = state.isMuted;
+        v.play().catch(() => {
+          v.muted = true;
+          v.play().catch(() => {});
+        });
+      } else {
+        v.pause();
+      }
     });
   }, { threshold: [0.5] });
   videos.forEach(v => videoObserver.observe(v));
@@ -490,7 +524,7 @@ function renderFeed() {
       : '';
 
     const media = mediaKind === 'video'
-      ? '<video src="' + mediaUrl + '" preload="metadata" loop muted playsinline controlslist="nodownload"></video>'
+      ? '<video src="' + mediaUrl + '" preload="metadata" loop playsinline controlslist="nodownload"></video>'
       : '<img src="' + mediaUrl + '" alt="report" loading="lazy" onerror="this.onerror=null;this.src=\'' + FALLBACK_MEDIA + '\'" />';
 
     const pauseZone = mediaKind === 'video'
@@ -1519,25 +1553,30 @@ async function requestCurrentLocation(scope) {
   const cityEl = scope === 'upload' ? cityInput : eCity;
   const stateEl = scope === 'upload' ? stateInput : eState;
 
+  if (!window.isSecureContext) {
+    setLocStatus(picker, 'HTTPS zaroori hai (SecureContext: false). https:// URL par kholo.', true);
+    return;
+  }
+
   if (!navigator.geolocation) {
     setLocStatus(picker, 'Is device mein GPS supported nahi hai.', true);
     return;
   }
 
   const perm = await queryGeoPermission();
-  if (perm === 'denied') {
-    setLocStatus(picker, 'Location blocked hai. Browser/App Settings > Permissions > Location se Allow karein, phir dubara click karein.', true);
-    if (scope === 'upload' && areaEl && !areaEl.value) areaEl.value = 'Allow GPS to verify area';
-    return;
-  }
-
   if (btn) btn.classList.add('loading');
   if (scope === 'upload') {
     state.locationLocked = false;
     dupWarning?.classList.add('hidden');
     if (areaEl) areaEl.value = 'Detecting area...';
   } else {
-    setLocStatus(picker, perm === 'granted' ? 'Location auto-detect ho rahi hai...' : 'Location permission maangi ja rahi hai...', false);
+    setLocStatus(
+      picker,
+      perm === 'denied'
+        ? 'Location blocked dikh raha hai; retry/browser permission check ho rahi hai...'
+        : (perm === 'granted' ? 'Location auto-detect ho rahi hai...' : 'Location permission maangi ja rahi hai...'),
+      false
+    );
   }
 
   navigator.geolocation.getCurrentPosition(
@@ -1566,14 +1605,23 @@ async function requestCurrentLocation(scope) {
     async err => {
       if (btn) btn.classList.remove('loading');
       const latestPerm = await queryGeoPermission();
+      const code = err?.code ?? 0;
       if (scope === 'upload' && areaEl) areaEl.value = 'Allow GPS to verify area';
-      if (err?.code === 1 || latestPerm === 'denied') {
-        setLocStatus(picker, 'Location allow nahi hui. Browser settings mein Location on karke dubara tap karein.', true);
+      if (code === 1 || latestPerm === 'denied') {
+        setLocStatus(
+          picker,
+          'Location blocked/denied (code ' + code + ', secure=' + window.isSecureContext + '). Browser/App Settings > Site permissions > Location se Allow karein.',
+          true
+        );
       } else {
-        setLocStatus(picker, 'GPS timeout/error. Dubara tap karein ya State/City chunein.', true);
+        setLocStatus(
+          picker,
+          'GPS error (code ' + code + ', secure=' + window.isSecureContext + '). Dubara tap karein ya State/City chunein.',
+          true
+        );
       }
     },
-    { enableHighAccuracy: false, timeout: 10000, maximumAge: perm === 'granted' ? 60000 : 0 }
+    { enableHighAccuracy: false, timeout: 12000, maximumAge: perm === 'granted' ? 60000 : 0 }
   );
 }
 
